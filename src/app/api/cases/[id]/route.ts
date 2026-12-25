@@ -1,0 +1,226 @@
+import { NextResponse } from "next/server";
+import { parseStrictBody } from "@/lib/api-utils";
+import { prisma } from "@/lib/db";
+import { diffMinutes } from "@/lib/time";
+import { updateCaseSchema } from "@/lib/validation";
+
+export const dynamic = "force-dynamic";
+
+async function recomputeRoomDayTurnovers(roomId: string, operationalDate: string) {
+  const cases = await prisma.procedureCase.findMany({
+    where: { roomId, operationalDate },
+    orderBy: [{ wheelsInAt: "asc" }],
+  });
+
+  for (let i = 0; i < cases.length; i++) {
+    const curr = cases[i];
+    const isFirst = i === 0;
+    let turnoverMinutes: number | null = null;
+    if (i > 0) {
+      const prev = cases[i - 1];
+      if (prev.wheelsOutAt) {
+        const gap = diffMinutes(prev.wheelsOutAt, curr.wheelsInAt);
+        if (gap >= 0) turnoverMinutes = Math.round(gap * 10) / 10;
+      }
+    }
+    if (curr.isFirstCaseOfDay !== isFirst || curr.turnoverMinutes !== turnoverMinutes) {
+      await prisma.procedureCase.update({
+        where: { id: curr.id },
+        data: { isFirstCaseOfDay: isFirst, turnoverMinutes },
+      });
+    }
+  }
+}
+
+export async function PATCH(
+  request: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  const { id } = await context.params;
+  const parsed = await parseStrictBody(request, updateCaseSchema);
+  if (parsed.error) return parsed.error;
+
+  const existing = await prisma.procedureCase.findUnique({ where: { id } });
+  if (!existing) {
+    return NextResponse.json({ error: "Case not found" }, { status: 404 });
+  }
+
+  const body = parsed.data;
+  const now = new Date();
+  const updateData: Record<string, unknown> = {};
+
+  // Apply complication flags if provided
+  if (body.complicationPneumothorax !== undefined) {
+    updateData.complicationPneumothorax = body.complicationPneumothorax;
+  }
+  if (body.bleedingNashvilleGrade !== undefined) {
+    updateData.bleedingNashvilleGrade = body.bleedingNashvilleGrade;
+  }
+  if (body.sedationUnplannedIntubation !== undefined) {
+    updateData.sedationUnplannedIntubation = body.sedationUnplannedIntubation;
+  }
+  if (body.sedationReversalAgentUsed !== undefined) {
+    updateData.sedationReversalAgentUsed = body.sedationReversalAgentUsed;
+  }
+  if (body.unplannedEscalationAdmission !== undefined) {
+    updateData.unplannedEscalationAdmission = body.unplannedEscalationAdmission;
+  }
+
+  if (body.complexityTierId !== undefined) {
+    const tier = await prisma.complexityTier.findUnique({
+      where: { id: body.complexityTierId },
+    });
+    if (!tier) {
+      return NextResponse.json({ error: "Complexity tier not found" }, { status: 404 });
+    }
+    updateData.complexityTierId = body.complexityTierId;
+  }
+  if (body.scheduledBlockMinutes !== undefined) {
+    updateData.scheduledBlockMinutes = body.scheduledBlockMinutes;
+  }
+  if (body.scheduledStartOverride !== undefined) {
+    updateData.scheduledStartOverride = body.scheduledStartOverride;
+  }
+
+  let needsTurnoverRecompute = false;
+
+  if (body.action === "SCOPE_IN") {
+    if (existing.status !== "IN_ROOM") {
+      return NextResponse.json(
+        { error: "Case must be IN_ROOM to record Scope In" },
+        { status: 409 }
+      );
+    }
+    updateData.scopeInAt = body.scopeInAt ? new Date(body.scopeInAt) : now;
+    updateData.status = "SCOPE_ACTIVE";
+  } else if (body.action === "SCOPE_OUT") {
+    if (existing.status !== "SCOPE_ACTIVE") {
+      return NextResponse.json(
+        { error: "Case must be SCOPE_ACTIVE to record Scope Out" },
+        { status: 409 }
+      );
+    }
+    updateData.scopeOutAt = body.scopeOutAt ? new Date(body.scopeOutAt) : now;
+    updateData.status = "SCOPE_OUT";
+  } else if (body.action === "WHEELS_OUT") {
+    if (existing.status === "COMPLETED") {
+      return NextResponse.json({ error: "Case already completed" }, { status: 409 });
+    }
+    const wheelsOutAt = body.wheelsOutAt ? new Date(body.wheelsOutAt) : now;
+    updateData.wheelsOutAt = wheelsOutAt;
+    // If staff jumped directly to Wheels Out after Scope In without tapping Scope Out, close Scope Out cleanly
+    if (existing.status === "SCOPE_ACTIVE" && !existing.scopeOutAt) {
+      updateData.scopeOutAt = wheelsOutAt;
+    }
+    updateData.status = "COMPLETED";
+    needsTurnoverRecompute = true;
+  } else if (body.action === "UNDO_STEP") {
+    if (existing.status === "COMPLETED") {
+      updateData.wheelsOutAt = null;
+      updateData.status = existing.scopeOutAt
+        ? "SCOPE_OUT"
+        : existing.scopeInAt
+        ? "SCOPE_ACTIVE"
+        : "IN_ROOM";
+      needsTurnoverRecompute = true;
+    } else if (existing.status === "SCOPE_OUT") {
+      updateData.scopeOutAt = null;
+      updateData.status = "SCOPE_ACTIVE";
+    } else if (existing.status === "SCOPE_ACTIVE") {
+      updateData.scopeInAt = null;
+      updateData.status = "IN_ROOM";
+    } else {
+      return NextResponse.json(
+        { error: "Case is at initial step; delete to undo Wheels In" },
+        { status: 409 }
+      );
+    }
+  } else if (body.action === "ADJUST_TIMES") {
+    if (body.wheelsInAt !== undefined) {
+      updateData.wheelsInAt = new Date(body.wheelsInAt);
+      needsTurnoverRecompute = true;
+    }
+    if (body.scopeInAt !== undefined) {
+      updateData.scopeInAt = body.scopeInAt ? new Date(body.scopeInAt) : null;
+    }
+    if (body.scopeOutAt !== undefined) {
+      updateData.scopeOutAt = body.scopeOutAt ? new Date(body.scopeOutAt) : null;
+    }
+    if (body.wheelsOutAt !== undefined) {
+      updateData.wheelsOutAt = body.wheelsOutAt ? new Date(body.wheelsOutAt) : null;
+      needsTurnoverRecompute = true;
+    }
+  }
+
+  // Validate chronological ordering of timestamps after merge
+  const finalWheelsIn = (updateData.wheelsInAt as Date | undefined) ?? existing.wheelsInAt;
+  const finalScopeIn =
+    updateData.scopeInAt !== undefined
+      ? (updateData.scopeInAt as Date | null)
+      : existing.scopeInAt;
+  const finalScopeOut =
+    updateData.scopeOutAt !== undefined
+      ? (updateData.scopeOutAt as Date | null)
+      : existing.scopeOutAt;
+  const finalWheelsOut =
+    updateData.wheelsOutAt !== undefined
+      ? (updateData.wheelsOutAt as Date | null)
+      : existing.wheelsOutAt;
+
+  if (finalScopeIn && finalScopeIn.getTime() < finalWheelsIn.getTime()) {
+    return NextResponse.json(
+      { error: "Scope In cannot be earlier than Wheels In" },
+      { status: 400 }
+    );
+  }
+  if (finalScopeIn && finalScopeOut && finalScopeOut.getTime() < finalScopeIn.getTime()) {
+    return NextResponse.json(
+      { error: "Scope Out cannot be earlier than Scope In" },
+      { status: 400 }
+    );
+  }
+  if (finalScopeOut && finalWheelsOut && finalWheelsOut.getTime() < finalScopeOut.getTime()) {
+    return NextResponse.json(
+      { error: "Wheels Out cannot be earlier than Scope Out" },
+      { status: 400 }
+    );
+  }
+  if (finalWheelsOut && finalWheelsOut.getTime() < finalWheelsIn.getTime()) {
+    return NextResponse.json(
+      { error: "Wheels Out cannot be earlier than Wheels In" },
+      { status: 400 }
+    );
+  }
+
+  await prisma.procedureCase.update({
+    where: { id },
+    data: updateData,
+  });
+
+  if (needsTurnoverRecompute) {
+    await recomputeRoomDayTurnovers(existing.roomId, existing.operationalDate);
+  }
+
+  const updated = await prisma.procedureCase.findUniqueOrThrow({
+    where: { id },
+    include: { room: true, complexityTier: true },
+  });
+
+  return NextResponse.json(updated);
+}
+
+export async function DELETE(
+  _request: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  const { id } = await context.params;
+  const existing = await prisma.procedureCase.findUnique({ where: { id } });
+  if (!existing) {
+    return NextResponse.json({ error: "Case not found" }, { status: 404 });
+  }
+
+  await prisma.procedureCase.delete({ where: { id } });
+  await recomputeRoomDayTurnovers(existing.roomId, existing.operationalDate);
+
+  return NextResponse.json({ deleted: true, id });
+}

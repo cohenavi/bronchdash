@@ -1,0 +1,91 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Room {
+  id           String          @id @default(cuid())
+  name         String
+  isActive     Boolean         @default(true)
+  sortOrder    Int             @default(0)
+  dayEndedDate String?         // YYYY-MM-DD when staff explicitly marks End of Day
+  cases        ProcedureCase[]
+}
+
+model ComplexityTier {
+  id                  String              @id @default(cuid())
+  name                String
+  defaultBlockMinutes Int
+  colorHex            String
+  isActive            Boolean             @default(true)
+  sortOrder           Int                 @default(0)
+  cases               ProcedureCase[]
+  cancellations       CancellationEvent[]
+}
+
+model CancellationReason {
+  id            String              @id @default(cuid())
+  label         String
+  isActive      Boolean             @default(true)
+  sortOrder     Int                 @default(0)
+  cancellations CancellationEvent[]
+}
+
+model ProcedureCase {
+  id                           String         @id @default(cuid())
+  caseCode                     String         // Anonymous daily token e.g. "RM1-001"
+  operationalDate              String         // YYYY-MM-DD (local suite date)
+  roomId                       String
+  room                         Room           @relation(fields: [roomId], references: [id])
+  complexityTierId             String
+  complexityTier               ComplexityTier @relation(fields: [complexityTierId], references: [id])
+  isFirstCaseOfDay             Boolean        @default(false)
+  scheduledStartOverride       String?        // Optional HH:mm override for FCOTS
+  scheduledBlockMinutes        Int
+  wheelsInAt                   DateTime
+  scopeInAt                    DateTime?
+  scopeOutAt                   DateTime?
+  wheelsOutAt                  DateTime?
+  turnoverMinutes              Float?         // Computed from prior case wheelsOutAt -> this wheelsInAt
+  status                       String         // "IN_ROOM" | "SCOPE_ACTIVE" | "SCOPE_OUT" | "COMPLETED"
+  // Complication flags (structured booleans/grades only — zero free text, zero PHI)
+  complicationPneumothorax     Boolean        @default(false)
+  bleedingNashvilleGrade       Int?           // null | 3 | 4
+  sedationUnplannedIntubation  Boolean        @default(false)
+  sedationReversalAgentUsed    Boolean        @default(false)
+  unplannedEscalationAdmission Boolean        @default(false)
+  createdAt                    DateTime       @default(now())
+
+  @@index([operationalDate])
+  @@index([roomId, operationalDate])
+}
+
+model CancellationEvent {
+  id               String             @id @default(cuid())
+  operationalDate  String             // YYYY-MM-DD
+  reasonId         String
+  reason           CancellationReason @relation(fields: [reasonId], references: [id])
+  complexityTierId String?
+  complexityTier   ComplexityTier?    @relation(fields: [complexityTierId], references: [id])
+  loggedAt         DateTime           @default(now())
+
+  @@index([operationalDate])
+}
+
+model SuiteSettings {
+  id                   Int     @id @default(1)
+  suiteName            String  @default("Bronchoscopy Suite")
+  operationalStartTime String  @default("07:30")
+  operationalEndTime   String  @default("16:30")
+  operationalDaysJson  String  @default("[1,2,3,4,5]") // Mon-Fri (1=Mon..7=Sun)
+  defaultFirstCaseTime String  @default("08:30")
+  fcotsMilestone       String  @default("WHEELS_IN")   // "WHEELS_IN" | "SCOPE_IN"
+  fcotsGraceMinutes    Int     @default(0)
+  maxTurnoverMinutes   Int     @default(120)
+  adminPin             String? @default("1234")
+  metricGoalsJson      String  // JSON map of target & warning thresholds per KPI
+}

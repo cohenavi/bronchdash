@@ -1,0 +1,1264 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  Activity,
+  CalendarX2,
+  CheckCircle2,
+  Clock,
+  History,
+  Home,
+  Monitor,
+  Play,
+  Power,
+  RotateCcw,
+  Settings,
+  ShieldAlert,
+  Square,
+  Timer,
+  Undo2,
+  X,
+} from "lucide-react";
+import { CancellationModal } from "./CancellationModal";
+import { ComplicationsGrid } from "./ComplicationsGrid";
+import { RecentCasesDrawer } from "./RecentCasesDrawer";
+import {
+  ComplicationFlags,
+  countFlaggedComplications,
+  evaluateCaseFcots,
+  formatElapsedMMSS,
+  formatTimeClock,
+  LoggerStateDto,
+  ProcedureCaseDto,
+  RoomStateDto,
+} from "./types";
+
+const BLOCK_PRESETS = [15, 30, 45, 60, 75, 90, 120];
+const FCOTS_PRESETS = ["07:30", "08:00", "08:30", "09:00", "09:30", "10:00", "10:30", "11:00"];
+
+type UndoAction =
+  | { kind: "DELETE_CASE"; caseId: string; label: string }
+  | { kind: "UNDO_STEP"; caseId: string; label: string }
+  | { kind: "DELETE_CANCELLATION"; cancellationId: string; label: string };
+
+function shiftHHMM(hhmm: string, deltaMin: number): string {
+  const [h, m] = hhmm.split(":").map(Number);
+  const total = Math.max(6 * 60, Math.min(20 * 60, (h || 0) * 60 + (m || 0) + deltaMin));
+  return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
+}
+
+export function LoggerClient() {
+  const [data, setData] = useState<LoggerStateDto | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [selectedRoomId, setSelectedRoomId] = useState<string>("");
+  const [selectedTierId, setSelectedTierId] = useState<string>("");
+  const [blockOverride, setBlockOverride] = useState<number | null>(null);
+  const [showFcotsOverride, setShowFcotsOverride] = useState(false);
+  const [fcotsOverrideTime, setFcotsOverrideTime] = useState<string | null>(null);
+
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [closeModalOpen, setCloseModalOpen] = useState(false);
+  const [closeModalFlags, setCloseModalFlags] = useState<ComplicationFlags>({
+    complicationPneumothorax: false,
+    bleedingNashvilleGrade: null,
+    sedationUnplannedIntubation: false,
+    sedationReversalAgentUsed: false,
+    unplannedEscalationAdmission: false,
+  });
+
+  const [cancelModalOpen, setCancelModalOpen] = useState(false);
+  const [recentDrawerOpen, setRecentDrawerOpen] = useState(false);
+  const [lastUndo, setLastUndo] = useState<UndoAction | null>(null);
+  const [toast, setToast] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+
+  const showToast = useCallback((text: string, kind: "ok" | "error" = "ok") => {
+    setToast({ text, kind });
+  }, []);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 4000);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  const fetchState = useCallback(async () => {
+    try {
+      const res = await fetch("/api/logger/state", { cache: "no-store" });
+      if (!res.ok) throw new Error("Failed to load suite state");
+      const json: LoggerStateDto = await res.json();
+      setData(json);
+      setSelectedRoomId((prev) =>
+        prev && json.rooms.some((r) => r.id === prev)
+          ? prev
+          : json.rooms[0]?.id ?? ""
+      );
+      setSelectedTierId((prev) =>
+        prev && json.complexityTiers.some((t) => t.id === prev)
+          ? prev
+          : json.complexityTiers[0]?.id ?? ""
+      );
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchState();
+    const poll = setInterval(fetchState, 15000);
+    return () => clearInterval(poll);
+  }, [fetchState]);
+
+  useEffect(() => {
+    const tick = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(tick);
+  }, []);
+
+  const currentRoom = useMemo(
+    () => data?.rooms.find((r) => r.id === selectedRoomId) ?? data?.rooms[0] ?? null,
+    [data, selectedRoomId]
+  );
+
+  const selectedTier = useMemo(
+    () =>
+      data?.complexityTiers.find((t) => t.id === selectedTierId) ??
+      data?.complexityTiers[0] ??
+      null,
+    [data, selectedTierId]
+  );
+
+  const effectiveBlockMinutes = blockOverride ?? selectedTier?.defaultBlockMinutes ?? 45;
+
+  const handleSelectTier = (tierId: string) => {
+    setSelectedTierId(tierId);
+    setBlockOverride(null);
+  };
+
+  // Step 1: Wheels In (Start Case)
+  const handleWheelsIn = async () => {
+    if (!currentRoom || !selectedTier || busy) return;
+    setBusy(true);
+    try {
+      const payload: Record<string, unknown> = {
+        roomId: currentRoom.id,
+        complexityTierId: selectedTier.id,
+        scheduledBlockMinutes: effectiveBlockMinutes,
+      };
+      if (currentRoom.nextIsFirstCase && fcotsOverrideTime) {
+        payload.scheduledStartOverride = fcotsOverrideTime;
+      }
+      const res = await fetch("/api/cases", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const body = await res.json();
+      if (!res.ok) throw new Error(body.error || "Could not start case");
+
+      setLastUndo({
+        kind: "DELETE_CASE",
+        caseId: body.id,
+        label: `Wheels In (${body.caseCode})`,
+      });
+      setFcotsOverrideTime(null);
+      setShowFcotsOverride(false);
+      setBlockOverride(null);
+      showToast(`Case ${body.caseCode} started — Wheels In recorded`);
+      await fetchState();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Error starting case", "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // Step 2 (Scope In) & Step 3 (Scope Out)
+  const handleMilestone = async (action: "SCOPE_IN" | "SCOPE_OUT") => {
+    const active = currentRoom?.activeCase;
+    if (!active || busy) return;
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/cases/${active.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action }),
+      });
+      const body = await res.json();
+      if (!res.ok) throw new Error(body.error || "Failed to update milestone");
+
+      setLastUndo({
+        kind: "UNDO_STEP",
+        caseId: active.id,
+        label:
+          action === "SCOPE_IN"
+            ? `Scope In (${active.caseCode})`
+            : `Scope Out (${active.caseCode})`,
+      });
+      showToast(
+        action === "SCOPE_IN"
+          ? `Scope In recorded for ${active.caseCode}`
+          : `Scope Out recorded — Procedure duration locked`
+      );
+      await fetchState();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Update failed", "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // Live complication flag updates during active case
+  const handleActiveCaseFlags = async (nextFlags: ComplicationFlags) => {
+    const active = currentRoom?.activeCase;
+    if (!active || busy) return;
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/cases/${active.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "UPDATE_FLAGS", ...nextFlags }),
+      });
+      if (!res.ok) {
+        const body = await res.json();
+        throw new Error(body.error || "Could not save safety flag");
+      }
+      showToast("Safety flag updated");
+      await fetchState();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Save failed", "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // Open Wheels Out Fast-Close Modal
+  const openWheelsOutModal = () => {
+    const active = currentRoom?.activeCase;
+    if (!active) return;
+    setCloseModalFlags({
+      complicationPneumothorax: active.complicationPneumothorax,
+      bleedingNashvilleGrade: active.bleedingNashvilleGrade,
+      sedationUnplannedIntubation: active.sedationUnplannedIntubation,
+      sedationReversalAgentUsed: active.sedationReversalAgentUsed,
+      unplannedEscalationAdmission: active.unplannedEscalationAdmission,
+    });
+    setCloseModalOpen(true);
+  };
+
+  // Confirm Wheels Out & Close Case
+  const handleConfirmWheelsOut = async (clearComplications: boolean) => {
+    const active = currentRoom?.activeCase;
+    if (!active || busy) return;
+    setBusy(true);
+    try {
+      const flagsToSend: ComplicationFlags = clearComplications
+        ? {
+            complicationPneumothorax: false,
+            bleedingNashvilleGrade: null,
+            sedationUnplannedIntubation: false,
+            sedationReversalAgentUsed: false,
+            unplannedEscalationAdmission: false,
+          }
+        : closeModalFlags;
+
+      const res = await fetch(`/api/cases/${active.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "WHEELS_OUT",
+          ...flagsToSend,
+        }),
+      });
+      const body = await res.json();
+      if (!res.ok) throw new Error(body.error || "Could not complete case");
+
+      setCloseModalOpen(false);
+      setLastUndo({
+        kind: "UNDO_STEP",
+        caseId: active.id,
+        label: `Wheels Out (${active.caseCode})`,
+      });
+      showToast(`Case ${active.caseCode} completed — Turnover timer started`);
+      await fetchState();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Completion failed", "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // End Room Day / Reopen Room
+  const handleToggleRoomDay = async (reopen: boolean) => {
+    if (!currentRoom || busy) return;
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/rooms/${currentRoom.id}/end-day`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reopen }),
+      });
+      if (!res.ok) throw new Error("Failed to update room status");
+      showToast(
+        reopen
+          ? `${currentRoom.name} reopened for cases`
+          : `${currentRoom.name} marked End of Day — Turnover timer stopped`
+      );
+      await fetchState();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Error updating room", "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // Same-Day Cancellation
+  const handleLogCancellation = async (
+    reasonId: string,
+    complexityTierId: string | null
+  ) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const res = await fetch("/api/cancellations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reasonId, complexityTierId }),
+      });
+      const body = await res.json();
+      if (!res.ok) throw new Error(body.error || "Failed to log cancellation");
+      setCancelModalOpen(false);
+      setLastUndo({
+        kind: "DELETE_CANCELLATION",
+        cancellationId: body.id,
+        label: `Cancellation (${body.reason?.label ?? "Logged"})`,
+      });
+      showToast(`Same-day cancellation logged: ${body.reason?.label}`);
+      await fetchState();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Error logging cancellation", "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // Undo Last Tap
+  const handleUndo = async () => {
+    if (!lastUndo || busy) return;
+    setBusy(true);
+    try {
+      let res: Response;
+      if (lastUndo.kind === "DELETE_CASE") {
+        res = await fetch(`/api/cases/${lastUndo.caseId}`, { method: "DELETE" });
+      } else if (lastUndo.kind === "UNDO_STEP") {
+        res = await fetch(`/api/cases/${lastUndo.caseId}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "UNDO_STEP" }),
+        });
+      } else {
+        res = await fetch(`/api/cancellations/${lastUndo.cancellationId}`, {
+          method: "DELETE",
+        });
+      }
+      if (!res.ok) {
+        const body = await res.json();
+        throw new Error(body.error || "Could not undo action");
+      }
+      showToast(`Undid: ${lastUndo.label}`);
+      setLastUndo(null);
+      await fetchState();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Undo failed", "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // Recent cases timestamp adjustments
+  const handleAdjustCaseTime = async (
+    caseItem: ProcedureCaseDto,
+    field: "wheelsInAt" | "scopeInAt" | "scopeOutAt" | "wheelsOutAt",
+    deltaMinutes: number
+  ) => {
+    const currentVal = caseItem[field];
+    if (!currentVal || busy) return;
+    setBusy(true);
+    try {
+      const nextIso = new Date(
+        new Date(currentVal).getTime() + deltaMinutes * 60000
+      ).toISOString();
+      const res = await fetch(`/api/cases/${caseItem.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "ADJUST_TIMES", [field]: nextIso }),
+      });
+      const body = await res.json();
+      if (!res.ok) throw new Error(body.error || "Time adjustment rejected");
+      showToast(`Updated ${caseItem.caseCode} timestamp`);
+      await fetchState();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Adjustment failed", "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRetroFlags = async (caseId: string, flags: ComplicationFlags) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/cases/${caseId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "UPDATE_FLAGS", ...flags }),
+      });
+      if (!res.ok) throw new Error("Failed to update flags");
+      showToast("Retroactive safety flag saved");
+      await fetchState();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Save failed", "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (loading || !data) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#f3f6fa] text-slate-600 font-semibold">
+        Loading Live Room Logger...
+      </div>
+    );
+  }
+
+  const activeCase = currentRoom?.activeCase ?? null;
+  const activeFlags: ComplicationFlags | null = activeCase
+    ? {
+        complicationPneumothorax: activeCase.complicationPneumothorax,
+        bleedingNashvilleGrade: activeCase.bleedingNashvilleGrade,
+        sedationUnplannedIntubation: activeCase.sedationUnplannedIntubation,
+        sedationReversalAgentUsed: activeCase.sedationReversalAgentUsed,
+        unplannedEscalationAdmission: activeCase.unplannedEscalationAdmission,
+      }
+    : null;
+
+  // Compute live block progress when scope is active or completed
+  let scopeElapsedMinutes = 0;
+  let blockProgressPct = 0;
+  let progressTone: "normal" | "amber" | "red" = "normal";
+  if (activeCase?.scopeInAt) {
+    const endMs = activeCase.scopeOutAt
+      ? new Date(activeCase.scopeOutAt).getTime()
+      : nowMs;
+    scopeElapsedMinutes = Math.max(
+      0,
+      (endMs - new Date(activeCase.scopeInAt).getTime()) / 60000
+    );
+    blockProgressPct = (scopeElapsedMinutes / Math.max(1, activeCase.scheduledBlockMinutes)) * 100;
+    if (blockProgressPct > 100) progressTone = "red";
+    else if (blockProgressPct >= 85) progressTone = "amber";
+  }
+
+  const liveFcotsResult = activeCase
+    ? evaluateCaseFcots(
+        activeCase,
+        data.settings.defaultFirstCaseTime,
+        data.settings.fcotsMilestone,
+        data.settings.fcotsGraceMinutes
+      )
+    : null;
+
+  const modalFlagCount = countFlaggedComplications(closeModalFlags);
+
+  return (
+    <div className="min-h-screen bg-[#f3f6fa] text-slate-900 flex flex-col">
+      {/* Compact High-Contrast Top Bar */}
+      <header className="bg-slate-900 text-white px-4 lg:px-6 py-3 shadow-sm sticky top-0 z-30">
+        <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <Link
+              href="/"
+              className="w-11 h-11 rounded-xl bg-slate-800 hover:bg-slate-700 flex items-center justify-center text-slate-200"
+              aria-label="Back to home launchpad"
+            >
+              <Home className="w-5 h-5" />
+            </Link>
+            <div>
+              <div className="flex items-center gap-2">
+                <Activity className="w-4 h-4 text-teal-400" />
+                <h1 className="text-lg font-bold tracking-tight">
+                  {data.settings.suiteName} — Room Logger
+                </h1>
+              </div>
+              <p className="text-xs text-slate-400 tabular-nums">
+                Operational Date: {data.operationalDate} · Zero-PHI Mode
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            {lastUndo && (
+              <button
+                id="btn-undo-last-tap"
+                type="button"
+                disabled={busy}
+                onClick={handleUndo}
+                className="min-h-[48px] px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm flex items-center gap-2 shadow-sm"
+              >
+                <Undo2 className="w-4 h-4" />
+                Undo: {lastUndo.label}
+              </button>
+            )}
+
+            <button
+              id="btn-log-cancellation"
+              type="button"
+              onClick={() => setCancelModalOpen(true)}
+              className="min-h-[48px] px-4 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-sm flex items-center gap-2 shadow-sm"
+            >
+              <CalendarX2 className="w-4 h-4" />
+              Log Cancellation / No-Show
+            </button>
+
+            <button
+              id="btn-recent-cases"
+              type="button"
+              onClick={() => setRecentDrawerOpen(true)}
+              className="min-h-[48px] px-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 font-semibold text-sm flex items-center gap-2 border border-slate-700"
+            >
+              <History className="w-4 h-4 text-teal-300" />
+              Today ({data.recentCasesToday.length})
+            </button>
+
+            <Link
+              href="/report-card"
+              className="min-h-[48px] px-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-sm flex items-center gap-2 border border-slate-700"
+            >
+              <Monitor className="w-4 h-4 text-sky-300" />
+              <span className="hidden sm:inline">TV Board</span>
+            </Link>
+
+            <Link
+              href="/settings"
+              className="min-h-[48px] w-11 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center justify-center border border-slate-700"
+              aria-label="Admin Settings"
+            >
+              <Settings className="w-4 h-4" />
+            </Link>
+          </div>
+        </div>
+      </header>
+
+      {/* Instant Visual Confirmation Toast */}
+      {toast && (
+        <div className="fixed bottom-5 right-5 z-50">
+          <div
+            role="status"
+            className={`px-5 py-3.5 rounded-2xl shadow-xl font-bold text-sm flex items-center gap-2.5 border ${
+              toast.kind === "error"
+                ? "bg-rose-700 text-white border-rose-800"
+                : "bg-slate-900 text-white border-teal-500/40"
+            }`}
+          >
+            <CheckCircle2 className="w-5 h-5 text-teal-300 shrink-0" />
+            <span>{toast.text}</span>
+          </div>
+        </div>
+      )}
+
+      <main className="flex-1 max-w-6xl w-full mx-auto px-4 lg:px-6 py-5 space-y-5">
+        {/* Room Switcher Bar (Oversized Gloved-Hand Pills) */}
+        <section aria-label="Procedure room switcher">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {data.rooms.map((room) => {
+              const isSelected = currentRoom?.id === room.id;
+              const badgeStyles: Record<RoomStateDto["liveStatus"], string> = {
+                IDLE: "bg-slate-100 text-slate-700 border-slate-200",
+                IN_ROOM: "bg-sky-100 text-sky-900 border-sky-300",
+                SCOPE_ACTIVE: "bg-teal-100 text-teal-900 border-teal-300",
+                SCOPE_OUT: "bg-indigo-100 text-indigo-900 border-indigo-300",
+                TURNOVER: "bg-amber-100 text-amber-900 border-amber-300",
+                DAY_ENDED: "bg-slate-200 text-slate-600 border-slate-300",
+              };
+              const statusLabel: Record<RoomStateDto["liveStatus"], string> = {
+                IDLE: "Idle",
+                IN_ROOM: "In Room",
+                SCOPE_ACTIVE: "Scope Active",
+                SCOPE_OUT: "Scope Out",
+                TURNOVER: "Turnover",
+                DAY_ENDED: "Day Ended",
+              };
+
+              let liveClockText: string | null = null;
+              if (room.activeCase) {
+                const refIso =
+                  room.liveStatus === "SCOPE_ACTIVE" && room.activeCase.scopeInAt
+                    ? room.activeCase.scopeInAt
+                    : room.activeCase.wheelsInAt;
+                liveClockText = formatElapsedMMSS(refIso, nowMs);
+              } else if (room.liveStatus === "TURNOVER" && room.lastCompletedAt) {
+                liveClockText = formatElapsedMMSS(room.lastCompletedAt, nowMs);
+              }
+
+              return (
+                <button
+                  key={room.id}
+                  id={`room-tab-${room.id}`}
+                  type="button"
+                  onClick={() => {
+                    setSelectedRoomId(room.id);
+                    setShowFcotsOverride(false);
+                    setFcotsOverrideTime(null);
+                  }}
+                  className={`touch-btn rounded-2xl border-2 px-5 py-3.5 text-left flex items-center justify-between gap-3 ${
+                    isSelected
+                      ? "bg-white border-slate-900 shadow-md ring-2 ring-slate-900/10"
+                      : "bg-white/75 border-slate-200 hover:border-slate-300 text-slate-700"
+                  }`}
+                >
+                  <div>
+                    <div className="text-lg font-extrabold text-slate-900 leading-tight">
+                      {room.name}
+                    </div>
+                    <div className="text-xs text-slate-500 mt-0.5 tabular-nums">
+                      {room.completedTodayCount} done today
+                      {room.activeCase ? ` · ${room.activeCase.caseCode}` : ""}
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <span
+                      className={`inline-block text-xs font-bold uppercase tracking-wide px-2.5 py-1 rounded-lg border ${
+                        badgeStyles[room.liveStatus]
+                      }`}
+                    >
+                      {statusLabel[room.liveStatus]}
+                    </span>
+                    {liveClockText && (
+                      <div className="font-mono font-bold text-sm text-slate-800 mt-1 tabular-nums">
+                        {liveClockText}
+                      </div>
+                    )}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* Main Room Workspace */}
+        {currentRoom && !activeCase && (
+          <section className="space-y-5">
+            {/* Turnover Timer Banner OR First-Case FCOTS Banner */}
+            {currentRoom.liveStatus === "TURNOVER" && currentRoom.lastCompletedAt && (
+              <div
+                id="turnover-timer-banner"
+                className="rounded-3xl bg-amber-50 border-2 border-amber-300 px-6 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 shadow-xs"
+              >
+                <div className="flex items-center gap-4">
+                  <div className="w-14 h-14 rounded-2xl bg-amber-500 text-white flex items-center justify-center shrink-0">
+                    <Timer className="w-7 h-7" />
+                  </div>
+                  <div>
+                    <p className="text-xs font-bold uppercase tracking-wider text-amber-800">
+                      Room Turnover In Progress · {currentRoom.name}
+                    </p>
+                    <div className="flex items-baseline gap-3">
+                      <span
+                        id="live-turnover-clock"
+                        className="font-mono text-4xl font-extrabold text-amber-950 tabular-nums"
+                      >
+                        {formatElapsedMMSS(currentRoom.lastCompletedAt, nowMs)}
+                      </span>
+                      <span className="text-sm font-semibold text-amber-800">
+                        Target ≤ {data.settings.metricGoals.turnoverMinutes.target}m
+                      </span>
+                    </div>
+                  </div>
+                </div>
+                <button
+                  id="btn-end-room-day"
+                  type="button"
+                  disabled={busy}
+                  onClick={() => handleToggleRoomDay(false)}
+                  className="touch-btn px-5 rounded-2xl bg-white border-2 border-amber-400 hover:bg-amber-100 text-amber-950 font-bold text-sm flex items-center justify-center gap-2"
+                >
+                  <Power className="w-5 h-5" />
+                  End Room Day
+                </button>
+              </div>
+            )}
+
+            {currentRoom.liveStatus === "DAY_ENDED" && (
+              <div className="rounded-3xl bg-slate-200/80 border-2 border-slate-300 px-6 py-4 flex items-center justify-between gap-4">
+                <div>
+                  <p className="font-bold text-slate-900">
+                    {currentRoom.name} marked End of Day
+                  </p>
+                  <p className="text-xs text-slate-600">
+                    Turnover timer paused. Starting a new case will automatically reopen the room.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => handleToggleRoomDay(true)}
+                  className="touch-btn px-5 rounded-2xl bg-white border-2 border-slate-300 font-bold text-sm text-slate-800 flex items-center gap-2"
+                >
+                  <RotateCcw className="w-4 h-4" />
+                  Reopen
+                </button>
+              </div>
+            )}
+
+            {currentRoom.nextIsFirstCase && (
+              <div
+                id="fcots-eligible-banner"
+                className="rounded-3xl bg-sky-50 border-2 border-sky-200 px-6 py-4 space-y-3"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <span className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-sky-700 text-white font-bold text-sm tabular-nums">
+                      <Clock className="w-4 h-4" />
+                      FCOTS Eligible — Target{" "}
+                      {fcotsOverrideTime ?? data.settings.defaultFirstCaseTime}
+                    </span>
+                    <span className="text-sm font-medium text-sky-900">
+                      First Case of the Day in {currentRoom.name}
+                    </span>
+                  </div>
+                  <button
+                    id="btn-fcots-override-toggle"
+                    type="button"
+                    onClick={() => setShowFcotsOverride((v) => !v)}
+                    className="min-h-[48px] px-4 rounded-xl bg-white border-2 border-sky-300 hover:bg-sky-100 text-sky-900 font-bold text-sm"
+                  >
+                    {fcotsOverrideTime
+                      ? `Override: ${fcotsOverrideTime} (Edit)`
+                      : "Late Scheduled Start? Override"}
+                  </button>
+                </div>
+
+                {showFcotsOverride && (
+                  <div className="pt-2 border-t border-sky-200 flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setFcotsOverrideTime(null)}
+                      className={`min-h-[48px] px-3.5 rounded-xl border-2 text-sm font-bold ${
+                        fcotsOverrideTime === null
+                          ? "bg-sky-700 border-sky-700 text-white"
+                          : "bg-white border-sky-200 text-sky-900"
+                      }`}
+                    >
+                      Default ({data.settings.defaultFirstCaseTime})
+                    </button>
+                    {FCOTS_PRESETS.map((t) => (
+                      <button
+                        key={t}
+                        type="button"
+                        onClick={() => setFcotsOverrideTime(t)}
+                        className={`min-h-[48px] px-3.5 rounded-xl border-2 font-mono text-sm font-bold tabular-nums ${
+                          fcotsOverrideTime === t
+                            ? "bg-sky-700 border-sky-700 text-white"
+                            : "bg-white border-sky-200 text-sky-900"
+                        }`}
+                      >
+                        {t}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setFcotsOverrideTime(
+                          shiftHHMM(
+                            fcotsOverrideTime ?? data.settings.defaultFirstCaseTime,
+                            15
+                          )
+                        )
+                      }
+                      className="min-h-[48px] px-3.5 rounded-xl bg-sky-100 border-2 border-sky-300 text-sky-950 font-bold text-sm"
+                    >
+                      +15m
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Start Case Panel: Procedure Complexity + Block Override + Step 1 Wheels In */}
+            <div className="bg-white rounded-3xl border border-slate-200/90 p-5 md:p-6 shadow-sm space-y-6">
+              <div>
+                <div className="flex items-center justify-between mb-3">
+                  <h2 className="text-sm font-bold uppercase tracking-wider text-slate-500">
+                    1. Select Procedure Complexity
+                  </h2>
+                  <span className="text-xs font-semibold text-slate-500">
+                    1-tap selection · auto-fills block duration
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                  {data.complexityTiers.map((tier) => {
+                    const isSelected = selectedTier?.id === tier.id;
+                    return (
+                      <button
+                        key={tier.id}
+                        id={`tier-btn-${tier.id}`}
+                        type="button"
+                        onClick={() => handleSelectTier(tier.id)}
+                        className={`touch-btn rounded-2xl border-2 p-4 text-left flex flex-col justify-between min-h-[88px] ${
+                          isSelected
+                            ? "bg-slate-900 border-slate-900 text-white shadow-md"
+                            : "bg-slate-50/80 border-slate-200 hover:border-slate-400 text-slate-900"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span
+                            className="w-4 h-4 rounded-full shrink-0 border border-white/40"
+                            style={{ backgroundColor: tier.colorHex }}
+                          />
+                          <span
+                            className={`text-xs font-mono font-bold px-2 py-0.5 rounded-md tabular-nums ${
+                              isSelected
+                                ? "bg-white/15 text-white"
+                                : "bg-white border border-slate-200 text-slate-700"
+                            }`}
+                          >
+                            {tier.defaultBlockMinutes}m
+                          </span>
+                        </div>
+                        <div className="mt-3 font-extrabold text-xl tracking-tight leading-none">
+                          {tier.name}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Optional 1-Tap Scheduled Block Override */}
+              <div>
+                <div className="flex items-center justify-between mb-2.5">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                    2. Scheduled Block Duration (Optional 1-Tap Override)
+                  </h3>
+                  <span className="text-xs font-bold text-slate-700 tabular-nums">
+                    Active Block: {effectiveBlockMinutes} min
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-2.5">
+                  {BLOCK_PRESETS.map((mins) => {
+                    const active = effectiveBlockMinutes === mins;
+                    return (
+                      <button
+                        key={mins}
+                        id={`block-override-${mins}`}
+                        type="button"
+                        onClick={() => setBlockOverride(mins)}
+                        className={`min-h-[54px] min-w-[74px] px-4 rounded-xl border-2 font-mono font-bold text-base tabular-nums transition-colors ${
+                          active
+                            ? "bg-teal-700 border-teal-700 text-white shadow-xs"
+                            : "bg-white border-slate-200 hover:border-slate-400 text-slate-800"
+                        }`}
+                      >
+                        {mins}m
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Giant Step 1: Wheels In CTA */}
+              <div className="pt-2">
+                <button
+                  id="btn-step-wheels-in"
+                  type="button"
+                  disabled={busy || !selectedTier}
+                  onClick={handleWheelsIn}
+                  className="touch-btn w-full min-h-[88px] rounded-2xl bg-sky-700 hover:bg-sky-600 disabled:opacity-50 text-white px-6 py-5 shadow-md flex items-center justify-between gap-4"
+                >
+                  <div className="flex items-center gap-4 text-left">
+                    <div className="w-13 h-13 rounded-2xl bg-white/15 flex items-center justify-center shrink-0">
+                      <Play className="w-7 h-7 fill-current" />
+                    </div>
+                    <div>
+                      <div className="text-xs font-bold uppercase tracking-widest text-sky-200">
+                        Step 1 · Start Case in {currentRoom.name}
+                      </div>
+                      <div className="text-2xl md:text-3xl font-extrabold tracking-tight">
+                        WHEELS IN
+                      </div>
+                    </div>
+                  </div>
+                  <div className="text-right hidden sm:block">
+                    <div className="text-base font-bold">{selectedTier?.name}</div>
+                    <div className="text-xs text-sky-200 font-mono tabular-nums">
+                      Block: {effectiveBlockMinutes} min
+                    </div>
+                  </div>
+                </button>
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* Active Case State Machine */}
+        {currentRoom && activeCase && activeFlags && (
+          <section className="space-y-5">
+            {/* Case Status Header + Live Timers + Block Progress */}
+            <div className="bg-white rounded-3xl border border-slate-200/90 p-5 md:p-6 shadow-sm space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div className="flex items-center gap-3.5">
+                  <span
+                    className="w-4 h-12 rounded-full shrink-0"
+                    style={{ backgroundColor: activeCase.complexityTier.colorHex }}
+                  />
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono text-2xl font-extrabold text-slate-900">
+                        {activeCase.caseCode}
+                      </span>
+                      <span className="px-3 py-1 rounded-lg bg-slate-900 text-white text-sm font-bold">
+                        {activeCase.complexityTier.name} · {activeCase.scheduledBlockMinutes}m block
+                      </span>
+                      {liveFcotsResult === "ON_TIME" && (
+                        <span className="px-3 py-1 rounded-lg bg-emerald-100 text-emerald-900 border border-emerald-300 text-xs font-bold uppercase">
+                          FCOTS On Time
+                        </span>
+                      )}
+                      {liveFcotsResult === "LATE" && (
+                        <span className="px-3 py-1 rounded-lg bg-rose-100 text-rose-900 border border-rose-300 text-xs font-bold uppercase">
+                          FCOTS Late
+                        </span>
+                      )}
+                      {liveFcotsResult === "PENDING" && (
+                        <span className="px-3 py-1 rounded-lg bg-sky-100 text-sky-900 border border-sky-300 text-xs font-bold uppercase">
+                          FCOTS Pending Scope In
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-slate-500 mt-1 tabular-nums">
+                      {currentRoom.name} · Wheels In {formatTimeClock(activeCase.wheelsInAt)}
+                      {activeCase.scopeInAt
+                        ? ` · Scope In ${formatTimeClock(activeCase.scopeInAt)}`
+                        : ""}
+                      {activeCase.scopeOutAt
+                        ? ` · Scope Out ${formatTimeClock(activeCase.scopeOutAt)}`
+                        : ""}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Live Elapsed Timers */}
+                <div className="flex items-center gap-4">
+                  <div className="rounded-2xl bg-slate-50 border border-slate-200 px-4 py-2.5 text-right min-w-[132px]">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                      In Room
+                    </div>
+                    <div className="font-mono text-2xl font-extrabold text-slate-900 tabular-nums">
+                      {formatElapsedMMSS(activeCase.wheelsInAt, nowMs)}
+                    </div>
+                  </div>
+                  <div
+                    className={`rounded-2xl border px-4 py-2.5 text-right min-w-[156px] ${
+                      progressTone === "red"
+                        ? "bg-rose-50 border-rose-300 text-rose-950"
+                        : progressTone === "amber"
+                        ? "bg-amber-50 border-amber-300 text-amber-950"
+                        : "bg-teal-50 border-teal-200 text-teal-950"
+                    }`}
+                  >
+                    <div className="text-[11px] font-bold uppercase tracking-wider opacity-75">
+                      {activeCase.scopeOutAt ? "Scope Duration (Locked)" : "Scope Elapsed"}
+                    </div>
+                    <div className="font-mono text-2xl font-extrabold tabular-nums">
+                      {activeCase.scopeInAt
+                        ? formatElapsedMMSS(
+                            activeCase.scopeInAt,
+                            nowMs,
+                            activeCase.scopeOutAt
+                          )
+                        : "00:00"}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* 4-Step Milestone Timeline Strip */}
+              <div className="grid grid-cols-4 gap-2">
+                {[
+                  { label: "1. Wheels In", time: formatTimeClock(activeCase.wheelsInAt), done: true, active: activeCase.status === "IN_ROOM" },
+                  { label: "2. Scope In", time: formatTimeClock(activeCase.scopeInAt), done: Boolean(activeCase.scopeInAt), active: activeCase.status === "SCOPE_ACTIVE" },
+                  { label: "3. Scope Out", time: formatTimeClock(activeCase.scopeOutAt), done: Boolean(activeCase.scopeOutAt), active: activeCase.status === "SCOPE_OUT" },
+                  { label: "4. Wheels Out", time: formatTimeClock(activeCase.wheelsOutAt), done: false, active: false },
+                ].map((step) => (
+                  <div
+                    key={step.label}
+                    className={`rounded-xl px-3 py-2.5 border text-center ${
+                      step.active
+                        ? "bg-slate-900 border-slate-900 text-white"
+                        : step.done
+                        ? "bg-emerald-50 border-emerald-200 text-emerald-950"
+                        : "bg-slate-50 border-slate-200 text-slate-400"
+                    }`}
+                  >
+                    <div className="text-[11px] font-bold uppercase tracking-wide">
+                      {step.label}
+                    </div>
+                    <div className="font-mono text-sm font-bold mt-0.5 tabular-nums">
+                      {step.time}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Live Procedure vs. Block Time Progress Bar */}
+              {activeCase.scopeInAt && (
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-xs font-bold">
+                    <span className="text-slate-600 uppercase tracking-wider">
+                      Procedure vs. Scheduled Block ({activeCase.scheduledBlockMinutes}m)
+                    </span>
+                    <span
+                      className={`tabular-nums ${
+                        progressTone === "red"
+                          ? "text-rose-700"
+                          : progressTone === "amber"
+                          ? "text-amber-700"
+                          : "text-teal-700"
+                      }`}
+                    >
+                      {scopeElapsedMinutes.toFixed(1)}m / {activeCase.scheduledBlockMinutes}m
+                      {progressTone === "red"
+                        ? ` (+${(scopeElapsedMinutes - activeCase.scheduledBlockMinutes).toFixed(1)}m OVER)`
+                        : progressTone === "amber"
+                        ? " (Approaching limit)"
+                        : ""}
+                    </span>
+                  </div>
+                  <div className="h-3.5 w-full rounded-full bg-slate-200 overflow-hidden">
+                    <div
+                      className={`h-full rounded-full transition-all duration-500 ${
+                        progressTone === "red"
+                          ? "bg-rose-600"
+                          : progressTone === "amber"
+                          ? "bg-amber-500"
+                          : "bg-teal-600"
+                      }`}
+                      style={{ width: `${Math.min(100, Math.max(2, blockProgressPct))}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* Primary Sequential Milestone Button */}
+              <div className="flex flex-col sm:flex-row gap-3 pt-1">
+                {activeCase.status === "IN_ROOM" && (
+                  <button
+                    id="btn-step-scope-in"
+                    type="button"
+                    disabled={busy}
+                    onClick={() => handleMilestone("SCOPE_IN")}
+                    className="touch-btn flex-1 min-h-[88px] rounded-2xl bg-teal-700 hover:bg-teal-600 text-white px-6 py-5 shadow-md flex items-center justify-between"
+                  >
+                    <div className="text-left">
+                      <div className="text-xs font-bold uppercase tracking-widest text-teal-200">
+                        Step 2 · Begin Procedure
+                      </div>
+                      <div className="text-2xl md:text-3xl font-extrabold tracking-tight">
+                        SCOPE IN
+                      </div>
+                    </div>
+                    <Play className="w-8 h-8 fill-current" />
+                  </button>
+                )}
+
+                {activeCase.status === "SCOPE_ACTIVE" && (
+                  <button
+                    id="btn-step-scope-out"
+                    type="button"
+                    disabled={busy}
+                    onClick={() => handleMilestone("SCOPE_OUT")}
+                    className="touch-btn flex-1 min-h-[88px] rounded-2xl bg-indigo-700 hover:bg-indigo-600 text-white px-6 py-5 shadow-md flex items-center justify-between"
+                  >
+                    <div className="text-left">
+                      <div className="text-xs font-bold uppercase tracking-widest text-indigo-200">
+                        Step 3 · Lock Procedure Duration
+                      </div>
+                      <div className="text-2xl md:text-3xl font-extrabold tracking-tight">
+                        SCOPE OUT
+                      </div>
+                    </div>
+                    <Square className="w-7 h-7 fill-current" />
+                  </button>
+                )}
+
+                {activeCase.status === "SCOPE_OUT" && (
+                  <button
+                    id="btn-step-wheels-out"
+                    type="button"
+                    disabled={busy}
+                    onClick={openWheelsOutModal}
+                    className="touch-btn flex-1 min-h-[88px] rounded-2xl bg-emerald-700 hover:bg-emerald-600 text-white px-6 py-5 shadow-md flex items-center justify-between"
+                  >
+                    <div className="text-left">
+                      <div className="text-xs font-bold uppercase tracking-widest text-emerald-200">
+                        Step 4 · Safety Check &amp; Start Turnover
+                      </div>
+                      <div className="text-2xl md:text-3xl font-extrabold tracking-tight">
+                        WHEELS OUT — COMPLETE CASE
+                      </div>
+                    </div>
+                    <CheckCircle2 className="w-8 h-8" />
+                  </button>
+                )}
+
+                {activeCase.status !== "SCOPE_OUT" && (
+                  <button
+                    id="btn-quick-wheels-out"
+                    type="button"
+                    disabled={busy}
+                    onClick={openWheelsOutModal}
+                    className="touch-btn sm:w-52 min-h-[88px] rounded-2xl bg-slate-100 hover:bg-slate-200 border-2 border-slate-300 text-slate-800 px-5 font-bold text-sm flex flex-col items-center justify-center"
+                  >
+                    <span>Jump to</span>
+                    <span className="text-base font-extrabold">Wheels Out</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Always-Accessible Quick Complication Panel */}
+            <div className="bg-white rounded-3xl border border-slate-200/90 p-5 md:p-6 shadow-sm space-y-3.5">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <ShieldAlert className="w-5 h-5 text-rose-600" />
+                  <h2 className="text-sm font-bold uppercase tracking-wider text-slate-700">
+                    Quick Complication Logging (1-Tap Live Save)
+                  </h2>
+                </div>
+                <span className="text-xs font-semibold text-slate-500">
+                  {countFlaggedComplications(activeFlags) === 0
+                    ? "None flagged"
+                    : `${countFlaggedComplications(activeFlags)} flagged on ${activeCase.caseCode}`}
+                </span>
+              </div>
+              <ComplicationsGrid
+                flags={activeFlags}
+                disabled={busy}
+                idPrefix="live"
+                onChange={handleActiveCaseFlags}
+              />
+            </div>
+          </section>
+        )}
+      </main>
+
+      {/* Step 4: Fast 1-Tap Wheels Out / Complication Check Modal */}
+      {closeModalOpen && activeCase && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="wheels-out-modal-title"
+          className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-[2px] flex items-center justify-center p-4"
+        >
+          <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 max-w-4xl w-full max-h-[92vh] flex flex-col overflow-hidden">
+            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+              <div>
+                <h2
+                  id="wheels-out-modal-title"
+                  className="text-xl font-extrabold text-slate-900"
+                >
+                  Close Case {activeCase.caseCode} — Safety &amp; Complication Check
+                </h2>
+                <p className="text-xs text-slate-600">
+                  Confirm routine completion in 1 tap, or flag any complication below before closing
+                </p>
+              </div>
+              <button
+                id="close-modal-cancel"
+                type="button"
+                onClick={() => setCloseModalOpen(false)}
+                className="w-11 h-11 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 flex items-center justify-center text-slate-700"
+                aria-label="Cancel Wheels Out"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-6 overflow-y-auto space-y-5">
+              {/* Dominant 1-Tap Primary Action */}
+              {modalFlagCount === 0 ? (
+                <button
+                  id="btn-confirm-no-complications"
+                  type="button"
+                  disabled={busy}
+                  onClick={() => handleConfirmWheelsOut(true)}
+                  className="touch-btn w-full min-h-[84px] rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white px-6 py-4 shadow-md flex items-center justify-center gap-3 text-xl md:text-2xl font-extrabold"
+                >
+                  <CheckCircle2 className="w-8 h-8" />
+                  No Complications — Complete Case
+                </button>
+              ) : (
+                <div className="flex flex-col sm:flex-row gap-3">
+                  <button
+                    id="btn-confirm-with-complications"
+                    type="button"
+                    disabled={busy}
+                    onClick={() => handleConfirmWheelsOut(false)}
+                    className="touch-btn flex-1 min-h-[84px] rounded-2xl bg-rose-700 hover:bg-rose-600 text-white px-6 py-4 shadow-md flex items-center justify-center gap-3 text-lg md:text-xl font-extrabold"
+                  >
+                    <ShieldAlert className="w-7 h-7" />
+                    Complete Case ({modalFlagCount} Complication{modalFlagCount > 1 ? "s" : ""} Flagged)
+                  </button>
+                  <button
+                    id="btn-confirm-no-complications"
+                    type="button"
+                    disabled={busy}
+                    onClick={() => handleConfirmWheelsOut(true)}
+                    className="touch-btn sm:w-64 min-h-[84px] rounded-2xl bg-emerald-50 hover:bg-emerald-100 border-2 border-emerald-400 text-emerald-950 px-4 py-3 font-bold text-sm"
+                  >
+                    Clear Flags &amp; Close Without Complications
+                  </button>
+                </div>
+              )}
+
+              <div className="pt-1">
+                <p className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3">
+                  Or Flag Any Complication Before Closing
+                </p>
+                <ComplicationsGrid
+                  flags={closeModalFlags}
+                  disabled={busy}
+                  idPrefix="close"
+                  onChange={setCloseModalFlags}
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Same-Day Cancellation Modal */}
+      <CancellationModal
+        open={cancelModalOpen}
+        reasons={data.cancellationReasons}
+        tiers={data.complexityTiers}
+        submitting={busy}
+        onClose={() => setCancelModalOpen(false)}
+        onSubmit={handleLogCancellation}
+      />
+
+      {/* Recent Cases Today Drawer */}
+      <RecentCasesDrawer
+        open={recentDrawerOpen}
+        cases={data.recentCasesToday}
+        cancellations={data.recentCancellationsToday}
+        busy={busy}
+        onClose={() => setRecentDrawerOpen(false)}
+        onAdjustTime={handleAdjustCaseTime}
+        onUpdateFlags={handleRetroFlags}
+      />
+    </div>
+  );
+}
