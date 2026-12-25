@@ -165,3 +165,55 @@ export const verifyPinSchema = z
     pin: z.string().min(1).max(16),
   })
   .strict();
+
+export const adminCreateCaseSchema = z
+  .object({
+    operationalDate: operationalDateSchema,
+    roomId: z.string().min(1).max(64),
+    complexityTierId: z.string().min(1).max(64),
+    scheduledBlockMinutes: z.number().int().min(5).max(360),
+    scheduledStartOverride: hhmmSchema.nullable().optional(),
+    wheelsInAt: z.string().datetime(),
+    scopeInAt: z.string().datetime().nullable().optional(),
+    scopeOutAt: z.string().datetime().nullable().optional(),
+    wheelsOutAt: z.string().datetime().nullable().optional(),
+    status: z.enum(["IN_ROOM", "SCOPE_ACTIVE", "SCOPE_OUT", "COMPLETED"]).optional(),
+    complicationPneumothorax: z.boolean().optional(),
+    bleedingNashvilleGrade: z
+      .union([z.literal(3), z.literal(4), z.null()])
+      .optional(),
+    sedationUnplannedIntubation: z.boolean().optional(),
+    sedationReversalAgentUsed: z.boolean().optional(),
+    unplannedEscalationAdmission: z.boolean().optional(),
+  })
+  .strict();
+
+export const adminUpdateCaseSchema = z
+  .object({
+    operationalDate: operationalDateSchema.optional(),
+    roomId: z.string().min(1).max(64).optional(),
+    complexityTierId: z.string().min(1).max(64).optional(),
+    scheduledBlockMinutes: z.number().int().min(5).max(360).optional(),
+    scheduledStartOverride: hhmmSchema.nullable().optional(),
+    wheelsInAt: z.string().datetime().optional(),
+    scopeInAt: z.string().datetime().nullable().optional(),
+    scopeOutAt: z.string().datetime().nullable().optional(),
+    wheelsOutAt: z.string().datetime().nullable().optional(),
+    status: z.enum(["IN_ROOM", "SCOPE_ACTIVE", "SCOPE_OUT", "COMPLETED"]).optional(),
+    complicationPneumothorax: z.boolean().optional(),
+    bleedingNashvilleGrade: z
+      .union([z.literal(3), z.literal(4), z.null()])
+      .optional(),
+    sedationUnplannedIntubation: z.boolean().optional(),
+    sedationReversalAgentUsed: z.boolean().optional(),
+    unplannedEscalationAdmission: z.boolean().optional(),
+  })
+  .strict();
+
+export const adminResetDatabaseSchema = z
+  .object({
+    mode: z.enum(["CLEAR_RECORDS", "FACTORY_RESET"]),
+    confirm: z.literal("DELETE_ALL"),
+  })
+  .strict();
+

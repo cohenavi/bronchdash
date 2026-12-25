@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  adminCreateCaseSchema,
+  adminResetDatabaseSchema,
+  adminUpdateCaseSchema,
   createCancellationSchema,
   createCaseSchema,
   updateCaseSchema,
@@ -42,6 +45,42 @@ describe("Zero-PHI strict Zod validation", () => {
       expect(createCancellationSchema.safeParse({ ...base, ...extra }).success).toBe(
         false
       );
+    }
+  });
+
+  it("rejects any unexpected or PHI field on admin case create/update and reset schemas", () => {
+    const validCreate = {
+      operationalDate: "2026-12-20",
+      roomId: "rm1",
+      complexityTierId: "ebus",
+      scheduledBlockMinutes: 45,
+      wheelsInAt: "2026-12-20T08:30:00.000Z",
+    };
+    expect(adminCreateCaseSchema.safeParse(validCreate).success).toBe(true);
+    expect(
+      adminUpdateCaseSchema.safeParse({ scheduledBlockMinutes: 60 }).success
+    ).toBe(true);
+    expect(
+      adminResetDatabaseSchema.safeParse({
+        mode: "CLEAR_RECORDS",
+        confirm: "DELETE_ALL",
+      }).success
+    ).toBe(true);
+    expect(
+      adminResetDatabaseSchema.safeParse({
+        mode: "CLEAR_RECORDS",
+        confirm: "wrong",
+      }).success
+    ).toBe(false);
+
+    for (const extra of forbiddenPhiFields) {
+      expect(
+        adminCreateCaseSchema.safeParse({ ...validCreate, ...extra }).success
+      ).toBe(false);
+      expect(
+        adminUpdateCaseSchema.safeParse({ scheduledBlockMinutes: 60, ...extra })
+          .success
+      ).toBe(false);
     }
   });
 });

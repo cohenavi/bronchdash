@@ -11,7 +11,8 @@ BronchDash is a full-stack, locally persisted, **zero-PHI** web application for 
 - `/` — Launchpad with live suite status summary
 - `/logger` — Touch-first tablet room logger (`Wheels In` → `Scope In` → `Scope Out` → `Wheels Out`, Nashville Grade 3/4 bleeding criteria, turnover timer, same-day cancellations, undo, and today's timestamp adjusters)
 - `/report-card` — Zero-scroll `1920x1080` TV wallboard displaying Last Week KPIs vs. goals, 4-week rolling monthly trends, procedure mix, Top 3 cancellation root causes, and grouped clinical safety rates with 15-second auto-refresh
-- `/settings` — Local PIN-protected customization (default PIN `1234`, toggleable) for rooms, operational hours, KPI thresholds, complexity tiers, cancellation reasons, de-identified CSV exports, and 5-week demo data reset
+- `/settings` — Local PIN-protected customization (default PIN `1234`, toggleable) for rooms, operational hours, KPI thresholds, complexity tiers, cancellation reasons, de-identified CSV exports, 5-week demo data reset, and database wipe/factory reset
+- `/settings/cases` — Admin case log corrections & database management (accessible from `/settings`) for modifying mistaken case entries, adding forgotten historical cases/cancellations, or clearing/factory-resetting the local SQLite database
 
 ---
 

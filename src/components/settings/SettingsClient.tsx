@@ -4,8 +4,10 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import {
   ArrowDown,
+  ArrowRight,
   ArrowUp,
   CheckCircle2,
+  ClipboardList,
   Database,
   Download,
   Home,
@@ -19,6 +21,7 @@ import {
   Tablet,
 } from "lucide-react";
 import { MetricGoals } from "@/lib/defaults";
+import { DatabaseResetCard } from "./DatabaseResetCard";
 import { PinGate } from "./PinGate";
 
 interface RoomItem {
@@ -456,6 +459,14 @@ export function SettingsClient() {
 
           <div className="flex items-center gap-2.5">
             <Link
+              id="link-header-case-manager"
+              href="/settings/cases"
+              className="px-3.5 py-2 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-sm font-bold flex items-center gap-1.5 shadow-xs"
+            >
+              <ClipboardList className="w-4 h-4" />
+              Case Logs &amp; Reset
+            </Link>
+            <Link
               href="/logger"
               className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sm font-semibold text-slate-200 flex items-center gap-1.5"
             >
@@ -502,6 +513,31 @@ export function SettingsClient() {
       )}
 
       <main className="max-w-6xl mx-auto px-6 py-8 space-y-8">
+        {/* Case Log Corrections & Retroactive Entry Banner */}
+        <section className="bg-white rounded-3xl border border-teal-200/90 p-5 shadow-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div className="flex items-start gap-3.5">
+            <div className="w-11 h-11 rounded-2xl bg-teal-50 border border-teal-200 text-teal-700 flex items-center justify-center shrink-0">
+              <ClipboardList className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="text-base font-extrabold text-slate-900">
+                Case Log Corrections &amp; Forgotten Entries
+              </h2>
+              <p className="text-xs text-slate-600 mt-0.5">
+                Modify timestamps, rooms, complexity tiers, or safety flags for past cases, add cases staff forgot to enter live, or manage cancellations.
+              </p>
+            </div>
+          </div>
+          <Link
+            id="link-open-case-manager"
+            href="/settings/cases"
+            className="h-11 px-5 rounded-xl bg-teal-700 hover:bg-teal-600 text-white font-bold text-sm inline-flex items-center justify-center gap-2 shrink-0 shadow-xs"
+          >
+            <span>Open Case Log Manager</span>
+            <ArrowRight className="w-4 h-4" />
+          </Link>
+        </section>
+
         {/* 1. Suite & Operational Configuration */}
         <section className="bg-white rounded-3xl border border-slate-200/90 p-6 shadow-xs">
           <h2 className="text-lg font-extrabold text-slate-900 mb-1">
@@ -1280,6 +1316,21 @@ export function SettingsClient() {
               </div>
             )}
           </div>
+        </section>
+
+        {/* 7. Delete Database & Start Fresh */}
+        <section>
+          <DatabaseResetCard
+            onResetComplete={async (res) => {
+              notify(
+                res.mode === "FACTORY_RESET"
+                  ? `Database factory reset complete (${res.deletedCases} cases and ${res.deletedCancellations} cancellations erased)`
+                  : `Cleared ${res.deletedCases} cases and ${res.deletedCancellations} cancellations`
+              );
+              await loadSettings();
+            }}
+            onError={(msg) => notify(msg, "error")}
+          />
         </section>
       </main>
     </div>
