@@ -12,7 +12,7 @@ services:
       TZ: "${TZ:-America/New_York}"
       DATABASE_URL: "file:/data/bronchdash.db"
       # Set to "true" on first launch to pre-load 5 weeks of realistic de-identified demo data
-      SEED_DEMO_DATA: "${SEED_DEMO_DATA:-false}"
+      SEED_DEMO_DATA: "${SEED_DEMO_DATA:-true}"
     volumes:
       - bronchdash_data:/data
     healthcheck:
