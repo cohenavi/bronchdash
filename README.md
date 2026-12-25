@@ -4,7 +4,7 @@ BronchDash is a full-stack, locally persisted, **zero-PHI** web application for 
 
 ## Key Safeguards
 - **Strict Zero-PHI Architecture:** No patient names, MRNs, dates of birth, staff personal identifiers, or free-text clinical notes exist anywhere in the database schema, API validation (`zod` `.strict()`), CSV exports, or UI. Cases are identified strictly by ephemeral daily room tokens (e.g., `RM1-001`).
-- **Zero External Data Leakage:** Persists locally in embedded SQLite (`prisma/dev.db`) with zero third-party analytics, telemetry, external font CDNs, or cloud API calls.
+- **Zero External Data Leakage:** Persists locally in embedded SQLite with zero third-party analytics, telemetry, external font CDNs, or cloud API calls.
 - **Gloved-Hand Ergonomics:** `/logger` uses oversized touch controls (`>= 64px` height), zero keyboard inputs during routine workflow, live timers, undo support, and 1-tap cancellations.
 
 ## Views
@@ -13,7 +13,41 @@ BronchDash is a full-stack, locally persisted, **zero-PHI** web application for 
 - `/report-card` — Zero-scroll `1920x1080` TV wallboard displaying Last Week KPIs vs. goals, 4-week rolling monthly trends, procedure mix, Top 3 cancellation root causes, and grouped clinical safety rates with 15-second auto-refresh
 - `/settings` — Local PIN-protected customization (default PIN `1234`, toggleable) for rooms, operational hours, KPI thresholds, complexity tiers, cancellation reasons, de-identified CSV exports, and 5-week demo data reset
 
-## Local Setup
+---
+
+## Quick Deployment with Docker Compose (Recommended)
+
+### Option A: Build & Run Locally from Source (100% Air-Gap / Self-Contained)
+```bash
+git clone https://github.com/cohenavi/bronchdash.git
+cd bronchdash
+TZ="America/New_York" docker compose up -d --build
+```
+To pre-populate 5 weeks of de-identified demo data on the very first boot:
+```bash
+TZ="America/New_York" SEED_DEMO_DATA=true docker compose up -d --build
+```
+*(You can also load or reset the 5-week demo dataset anytime from `/settings` with default PIN `1234`.)*
+
+### Option B: Deploy from a GitHub Release Image (No Build Needed)
+Download `docker-compose.ghcr.yml` from the [Releases](https://github.com/cohenavi/bronchdash/releases) page, then run:
+```bash
+TZ="America/New_York" docker compose -f docker-compose.ghcr.yml up -d
+```
+
+### Environment Variables
+| Variable | Default | Description |
+| --- | --- | --- |
+| `BRONCHDASH_PORT` | `3000` | Host port mapped to the web server |
+| `TZ` | `America/New_York` | Local suite IANA timezone (used for `operationalDate` and FCOTS targets) |
+| `SEED_DEMO_DATA` | `false` | Set `true` to load 5 weeks of de-identified demo data on first container boot |
+| `BRONCHDASH_VERSION` | `latest` | Image tag when using `docker-compose.ghcr.yml` (e.g., `1.0.0`) |
+
+All SQLite data is stored persistently in the `bronchdash_data` Docker volume (`/data/bronchdash.db`) and Prisma migrations run automatically on every container start. Health endpoint: `GET /api/health`.
+
+---
+
+## Local Development (Without Docker)
 
 ```bash
 cp .env.example .env

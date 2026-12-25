@@ -1,0 +1,33 @@
+services:
+  bronchdash:
+    # Pulls the prebuilt multi-arch image (linux/amd64, linux/arm64) published by GitHub Releases.
+    # Pin a specific release tag (e.g. :1.0.0) for locked clinical deployments.
+    image: ghcr.io/cohenavi/bronchdash:${BRONCHDASH_VERSION:-latest}
+    container_name: bronchdash
+    restart: unless-stopped
+    ports:
+      - "${BRONCHDASH_PORT:-3000}:3000"
+    environment:
+      # Set TZ to your hospital/suite local timezone so operational dates and FCOTS targets align locally
+      TZ: "${TZ:-America/New_York}"
+      DATABASE_URL: "file:/data/bronchdash.db"
+      # Set to "true" on first launch to pre-load 5 weeks of realistic de-identified demo data
+      SEED_DEMO_DATA: "${SEED_DEMO_DATA:-false}"
+    volumes:
+      - bronchdash_data:/data
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+volumes:
+  bronchdash_data:
+    name: bronchdash_data
