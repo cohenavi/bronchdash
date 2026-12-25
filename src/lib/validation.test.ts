@@ -3,6 +3,7 @@ import {
   adminCreateCaseSchema,
   adminResetDatabaseSchema,
   adminUpdateCaseSchema,
+  changePinSchema,
   createCancellationSchema,
   createCaseSchema,
   updateCaseSchema,
@@ -48,7 +49,7 @@ describe("Zero-PHI strict Zod validation", () => {
     }
   });
 
-  it("rejects any unexpected or PHI field on admin case create/update and reset schemas", () => {
+  it("rejects any unexpected or PHI field on admin case create/update, changePin, and reset schemas", () => {
     const validCreate = {
       operationalDate: "2026-12-20",
       roomId: "rm1",
@@ -60,6 +61,12 @@ describe("Zero-PHI strict Zod validation", () => {
     expect(
       adminUpdateCaseSchema.safeParse({ scheduledBlockMinutes: 60 }).success
     ).toBe(true);
+    expect(
+      changePinSchema.safeParse({ currentPin: "1234", newPin: "5678" }).success
+    ).toBe(true);
+    expect(
+      changePinSchema.safeParse({ currentPin: "1234", newPin: "12" }).success
+    ).toBe(false);
     expect(
       adminResetDatabaseSchema.safeParse({
         mode: "CLEAR_RECORDS",
@@ -79,6 +86,10 @@ describe("Zero-PHI strict Zod validation", () => {
       ).toBe(false);
       expect(
         adminUpdateCaseSchema.safeParse({ scheduledBlockMinutes: 60, ...extra })
+          .success
+      ).toBe(false);
+      expect(
+        changePinSchema.safeParse({ currentPin: "1234", newPin: "5678", ...extra })
           .success
       ).toBe(false);
     }

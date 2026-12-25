@@ -166,6 +166,13 @@ export const verifyPinSchema = z
   })
   .strict();
 
+export const changePinSchema = z
+  .object({
+    currentPin: z.string().min(1).max(16),
+    newPin: z.string().regex(/^\d{4,8}$/, "New PIN must be 4 to 8 digits"),
+  })
+  .strict();
+
 export const adminCreateCaseSchema = z
   .object({
     operationalDate: operationalDateSchema,
