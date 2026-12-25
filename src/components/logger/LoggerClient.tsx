@@ -10,6 +10,7 @@ import {
   History,
   Home,
   Monitor,
+  Pencil,
   Play,
   Power,
   RotateCcw,
@@ -23,6 +24,7 @@ import {
 import { CancellationModal } from "./CancellationModal";
 import { ComplicationsGrid } from "./ComplicationsGrid";
 import { RecentCasesDrawer } from "./RecentCasesDrawer";
+import { TimeKeypadModal } from "./TimeKeypadModal";
 import {
   ComplicationFlags,
   countFlaggedComplications,
@@ -42,6 +44,13 @@ type UndoAction =
   | { kind: "UNDO_STEP"; caseId: string; label: string }
   | { kind: "DELETE_CANCELLATION"; cancellationId: string; label: string };
 
+type TimeKeypadTarget =
+  | "START_WHEELS_IN"
+  | "EDIT_WHEELS_IN"
+  | "SET_OR_EDIT_SCOPE_IN"
+  | "SET_OR_EDIT_SCOPE_OUT"
+  | "SET_WHEELS_OUT";
+
 function shiftHHMM(hhmm: string, deltaMin: number): string {
   const [h, m] = hhmm.split(":").map(Number);
   const total = Math.max(6 * 60, Math.min(20 * 60, (h || 0) * 60 + (m || 0) + deltaMin));
@@ -60,6 +69,7 @@ export function LoggerClient() {
 
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [closeModalOpen, setCloseModalOpen] = useState(false);
+  const [manualWheelsOutIso, setManualWheelsOutIso] = useState<string | null>(null);
   const [closeModalFlags, setCloseModalFlags] = useState<ComplicationFlags>({
     complicationPneumothorax: false,
     bleedingNashvilleGrade: null,
@@ -67,6 +77,9 @@ export function LoggerClient() {
     sedationReversalAgentUsed: false,
     unplannedEscalationAdmission: false,
   });
+
+  const [keypadTarget, setKeypadTarget] = useState<TimeKeypadTarget | null>(null);
+  const [keypadError, setKeypadError] = useState<string | null>(null);
 
   const [cancelModalOpen, setCancelModalOpen] = useState(false);
   const [recentDrawerOpen, setRecentDrawerOpen] = useState(false);
@@ -137,9 +150,9 @@ export function LoggerClient() {
     setBlockOverride(null);
   };
 
-  // Step 1: Wheels In (Start Case)
-  const handleWheelsIn = async () => {
-    if (!currentRoom || !selectedTier || busy) return;
+  // Step 1: Wheels In (Start Case — live or manual exact time)
+  const handleWheelsIn = async (manualIso?: string): Promise<boolean> => {
+    if (!currentRoom || !selectedTier || busy) return false;
     setBusy(true);
     try {
       const payload: Record<string, unknown> = {
@@ -147,6 +160,9 @@ export function LoggerClient() {
         complexityTierId: selectedTier.id,
         scheduledBlockMinutes: effectiveBlockMinutes,
       };
+      if (manualIso) {
+        payload.wheelsInAt = manualIso;
+      }
       if (currentRoom.nextIsFirstCase && fcotsOverrideTime) {
         payload.scheduledStartOverride = fcotsOverrideTime;
       }
@@ -166,25 +182,41 @@ export function LoggerClient() {
       setFcotsOverrideTime(null);
       setShowFcotsOverride(false);
       setBlockOverride(null);
-      showToast(`Case ${body.caseCode} started — Wheels In recorded`);
+      showToast(
+        manualIso
+          ? `Case ${body.caseCode} started — Wheels In set to ${formatTimeClock(manualIso)}`
+          : `Case ${body.caseCode} started — Wheels In recorded`
+      );
       await fetchState();
+      return true;
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Error starting case", "error");
+      const msg = err instanceof Error ? err.message : "Error starting case";
+      if (manualIso) setKeypadError(msg);
+      showToast(msg, "error");
+      return false;
     } finally {
       setBusy(false);
     }
   };
 
-  // Step 2 (Scope In) & Step 3 (Scope Out)
-  const handleMilestone = async (action: "SCOPE_IN" | "SCOPE_OUT") => {
+  // Step 2 (Scope In) & Step 3 (Scope Out) — live or manual exact time
+  const handleMilestone = async (
+    action: "SCOPE_IN" | "SCOPE_OUT",
+    manualIso?: string
+  ): Promise<boolean> => {
     const active = currentRoom?.activeCase;
-    if (!active || busy) return;
+    if (!active || busy) return false;
     setBusy(true);
     try {
+      const payload: Record<string, unknown> = { action };
+      if (manualIso) {
+        if (action === "SCOPE_IN") payload.scopeInAt = manualIso;
+        if (action === "SCOPE_OUT") payload.scopeOutAt = manualIso;
+      }
       const res = await fetch(`/api/cases/${active.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action }),
+        body: JSON.stringify(payload),
       });
       const body = await res.json();
       if (!res.ok) throw new Error(body.error || "Failed to update milestone");
@@ -199,12 +231,45 @@ export function LoggerClient() {
       });
       showToast(
         action === "SCOPE_IN"
-          ? `Scope In recorded for ${active.caseCode}`
-          : `Scope Out recorded — Procedure duration locked`
+          ? `Scope In recorded${manualIso ? ` (${formatTimeClock(manualIso)})` : ""} for ${active.caseCode}`
+          : `Scope Out recorded${manualIso ? ` (${formatTimeClock(manualIso)})` : ""} — Procedure duration locked`
       );
       await fetchState();
+      return true;
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Update failed", "error");
+      const msg = err instanceof Error ? err.message : "Update failed";
+      if (manualIso) setKeypadError(msg);
+      showToast(msg, "error");
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // Edit an already-recorded milestone timestamp via the touch keypad
+  const handleEditActiveTimestamp = async (
+    field: "wheelsInAt" | "scopeInAt" | "scopeOutAt",
+    iso: string,
+    label: string
+  ): Promise<boolean> => {
+    const active = currentRoom?.activeCase;
+    if (!active || busy) return false;
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/cases/${active.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "ADJUST_TIMES", [field]: iso }),
+      });
+      const body = await res.json();
+      if (!res.ok) throw new Error(body.error || "Invalid milestone time");
+      showToast(`Updated ${label} to ${formatTimeClock(iso)} for ${active.caseCode}`);
+      await fetchState();
+      return true;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Failed to update time";
+      setKeypadError(msg);
+      return false;
     } finally {
       setBusy(false);
     }
@@ -234,10 +299,11 @@ export function LoggerClient() {
     }
   };
 
-  // Open Wheels Out Fast-Close Modal
-  const openWheelsOutModal = () => {
+  // Open Wheels Out Fast-Close Modal (optionally with a manual Wheels Out timestamp)
+  const openWheelsOutModal = (overrideWheelsOutIso: string | null = null) => {
     const active = currentRoom?.activeCase;
     if (!active) return;
+    setManualWheelsOutIso(overrideWheelsOutIso);
     setCloseModalFlags({
       complicationPneumothorax: active.complicationPneumothorax,
       bleedingNashvilleGrade: active.bleedingNashvilleGrade,
@@ -246,6 +312,69 @@ export function LoggerClient() {
       unplannedEscalationAdmission: active.unplannedEscalationAdmission,
     });
     setCloseModalOpen(true);
+  };
+
+  // Open keypad modal for any milestone
+  const openTimeKeypad = (target: TimeKeypadTarget) => {
+    setKeypadError(null);
+    setKeypadTarget(target);
+  };
+
+  // Confirm manual time entered on the touch keypad
+  const handleKeypadConfirm = async (iso: string) => {
+    if (!keypadTarget) return;
+    setKeypadError(null);
+
+    if (keypadTarget === "START_WHEELS_IN") {
+      const ok = await handleWheelsIn(iso);
+      if (ok) setKeypadTarget(null);
+      return;
+    }
+
+    const active = currentRoom?.activeCase;
+    if (!active) {
+      setKeypadTarget(null);
+      return;
+    }
+
+    if (keypadTarget === "EDIT_WHEELS_IN") {
+      const ok = await handleEditActiveTimestamp("wheelsInAt", iso, "Wheels In");
+      if (ok) setKeypadTarget(null);
+      return;
+    }
+
+    if (keypadTarget === "SET_OR_EDIT_SCOPE_IN") {
+      const ok = active.scopeInAt
+        ? await handleEditActiveTimestamp("scopeInAt", iso, "Scope In")
+        : await handleMilestone("SCOPE_IN", iso);
+      if (ok) setKeypadTarget(null);
+      return;
+    }
+
+    if (keypadTarget === "SET_OR_EDIT_SCOPE_OUT") {
+      const ok = active.scopeOutAt
+        ? await handleEditActiveTimestamp("scopeOutAt", iso, "Scope Out")
+        : await handleMilestone("SCOPE_OUT", iso);
+      if (ok) setKeypadTarget(null);
+      return;
+    }
+
+    if (keypadTarget === "SET_WHEELS_OUT") {
+      // Validate client-side against earliest preceding milestone before opening close modal
+      const minRef = active.scopeOutAt ?? active.scopeInAt ?? active.wheelsInAt;
+      if (new Date(iso).getTime() < new Date(minRef).getTime()) {
+        setKeypadError(
+          `Wheels Out cannot be earlier than ${formatTimeClock(minRef)}`
+        );
+        return;
+      }
+      setKeypadTarget(null);
+      if (closeModalOpen) {
+        setManualWheelsOutIso(iso);
+      } else {
+        openWheelsOutModal(iso);
+      }
+    }
   };
 
   // Confirm Wheels Out & Close Case
@@ -264,18 +393,24 @@ export function LoggerClient() {
           }
         : closeModalFlags;
 
+      const payload: Record<string, unknown> = {
+        action: "WHEELS_OUT",
+        ...flagsToSend,
+      };
+      if (manualWheelsOutIso) {
+        payload.wheelsOutAt = manualWheelsOutIso;
+      }
+
       const res = await fetch(`/api/cases/${active.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "WHEELS_OUT",
-          ...flagsToSend,
-        }),
+        body: JSON.stringify(payload),
       });
       const body = await res.json();
       if (!res.ok) throw new Error(body.error || "Could not complete case");
 
       setCloseModalOpen(false);
+      setManualWheelsOutIso(null);
       setLastUndo({
         kind: "UNDO_STEP",
         caseId: active.id,
@@ -868,14 +1003,14 @@ export function LoggerClient() {
                 </div>
               </div>
 
-              {/* Giant Step 1: Wheels In CTA */}
-              <div className="pt-2">
+              {/* Giant Step 1: Wheels In CTA + Manual Time Keypad Option */}
+              <div className="pt-2 flex flex-col sm:flex-row gap-3">
                 <button
                   id="btn-step-wheels-in"
                   type="button"
                   disabled={busy || !selectedTier}
-                  onClick={handleWheelsIn}
-                  className="touch-btn w-full min-h-[88px] rounded-2xl bg-sky-700 hover:bg-sky-600 disabled:opacity-50 text-white px-6 py-5 shadow-md flex items-center justify-between gap-4"
+                  onClick={() => handleWheelsIn()}
+                  className="touch-btn flex-1 min-h-[88px] rounded-2xl bg-sky-700 hover:bg-sky-600 disabled:opacity-50 text-white px-6 py-5 shadow-md flex items-center justify-between gap-4"
                 >
                   <div className="flex items-center gap-4 text-left">
                     <div className="w-13 h-13 rounded-2xl bg-white/15 flex items-center justify-center shrink-0">
@@ -896,6 +1031,22 @@ export function LoggerClient() {
                       Block: {effectiveBlockMinutes} min
                     </div>
                   </div>
+                </button>
+
+                <button
+                  id="btn-manual-wheels-in"
+                  type="button"
+                  disabled={busy || !selectedTier}
+                  onClick={() => openTimeKeypad("START_WHEELS_IN")}
+                  className="touch-btn sm:w-48 min-h-[88px] rounded-2xl bg-slate-100 hover:bg-slate-200 border-2 border-slate-300 disabled:opacity-50 text-slate-900 px-4 py-3 font-bold flex flex-col items-center justify-center gap-1"
+                >
+                  <div className="flex items-center gap-1.5 text-sky-800 text-xs font-extrabold uppercase tracking-wide">
+                    <Pencil className="w-4 h-4" />
+                    Keypad
+                  </div>
+                  <span className="text-sm font-extrabold leading-tight text-center">
+                    Manual Wheels In
+                  </span>
                 </button>
               </div>
             </div>
@@ -984,30 +1135,85 @@ export function LoggerClient() {
                 </div>
               </div>
 
-              {/* 4-Step Milestone Timeline Strip */}
-              <div className="grid grid-cols-4 gap-2">
+              {/* 4-Step Milestone Timeline Strip with Per-Step Manual Time Edit / Entry */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                 {[
-                  { label: "1. Wheels In", time: formatTimeClock(activeCase.wheelsInAt), done: true, active: activeCase.status === "IN_ROOM" },
-                  { label: "2. Scope In", time: formatTimeClock(activeCase.scopeInAt), done: Boolean(activeCase.scopeInAt), active: activeCase.status === "SCOPE_ACTIVE" },
-                  { label: "3. Scope Out", time: formatTimeClock(activeCase.scopeOutAt), done: Boolean(activeCase.scopeOutAt), active: activeCase.status === "SCOPE_OUT" },
-                  { label: "4. Wheels Out", time: formatTimeClock(activeCase.wheelsOutAt), done: false, active: false },
+                  {
+                    id: "btn-edit-time-wheels-in",
+                    label: "1. Wheels In",
+                    time: formatTimeClock(activeCase.wheelsInAt),
+                    done: true,
+                    active: activeCase.status === "IN_ROOM",
+                    actionLabel: "Edit",
+                    disabled: busy,
+                    onEdit: () => openTimeKeypad("EDIT_WHEELS_IN"),
+                  },
+                  {
+                    id: "btn-edit-time-scope-in",
+                    label: "2. Scope In",
+                    time: formatTimeClock(activeCase.scopeInAt),
+                    done: Boolean(activeCase.scopeInAt),
+                    active: activeCase.status === "SCOPE_ACTIVE",
+                    actionLabel: activeCase.scopeInAt ? "Edit" : "Set Time",
+                    disabled: busy,
+                    onEdit: () => openTimeKeypad("SET_OR_EDIT_SCOPE_IN"),
+                  },
+                  {
+                    id: "btn-edit-time-scope-out",
+                    label: "3. Scope Out",
+                    time: formatTimeClock(activeCase.scopeOutAt),
+                    done: Boolean(activeCase.scopeOutAt),
+                    active: activeCase.status === "SCOPE_OUT",
+                    actionLabel: activeCase.scopeOutAt ? "Edit" : "Set Time",
+                    disabled: busy || !activeCase.scopeInAt,
+                    onEdit: () => openTimeKeypad("SET_OR_EDIT_SCOPE_OUT"),
+                  },
+                  {
+                    id: "btn-edit-time-wheels-out",
+                    label: "4. Wheels Out",
+                    time: formatTimeClock(activeCase.wheelsOutAt),
+                    done: false,
+                    active: false,
+                    actionLabel: "Set Time",
+                    disabled: busy,
+                    onEdit: () => openTimeKeypad("SET_WHEELS_OUT"),
+                  },
                 ].map((step) => (
                   <div
                     key={step.label}
-                    className={`rounded-xl px-3 py-2.5 border text-center ${
+                    className={`rounded-2xl px-3 py-2.5 border flex flex-col items-center justify-between gap-2 ${
                       step.active
                         ? "bg-slate-900 border-slate-900 text-white"
                         : step.done
                         ? "bg-emerald-50 border-emerald-200 text-emerald-950"
-                        : "bg-slate-50 border-slate-200 text-slate-400"
+                        : "bg-slate-50 border-slate-200 text-slate-600"
                     }`}
                   >
-                    <div className="text-[11px] font-bold uppercase tracking-wide">
-                      {step.label}
+                    <div className="text-center">
+                      <div className="text-[11px] font-bold uppercase tracking-wide opacity-80">
+                        {step.label}
+                      </div>
+                      <div className="font-mono text-base font-extrabold mt-0.5 tabular-nums">
+                        {step.time}
+                      </div>
                     </div>
-                    <div className="font-mono text-sm font-bold mt-0.5 tabular-nums">
-                      {step.time}
-                    </div>
+
+                    <button
+                      id={step.id}
+                      type="button"
+                      disabled={step.disabled}
+                      onClick={step.onEdit}
+                      className={`w-full min-h-[36px] px-2.5 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 border transition-colors disabled:opacity-35 ${
+                        step.active
+                          ? "bg-white/15 hover:bg-white/25 border-white/25 text-white"
+                          : step.done
+                          ? "bg-white hover:bg-emerald-100 border-emerald-300 text-emerald-900"
+                          : "bg-white hover:bg-slate-200 border-slate-300 text-slate-800"
+                      }`}
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                      <span>{step.actionLabel}</span>
+                    </button>
                   </div>
                 ))}
               </div>
@@ -1098,7 +1304,7 @@ export function LoggerClient() {
                     id="btn-step-wheels-out"
                     type="button"
                     disabled={busy}
-                    onClick={openWheelsOutModal}
+                    onClick={() => openWheelsOutModal(null)}
                     className="touch-btn flex-1 min-h-[88px] rounded-2xl bg-emerald-700 hover:bg-emerald-600 text-white px-6 py-5 shadow-md flex items-center justify-between"
                   >
                     <div className="text-left">
@@ -1118,7 +1324,7 @@ export function LoggerClient() {
                     id="btn-quick-wheels-out"
                     type="button"
                     disabled={busy}
-                    onClick={openWheelsOutModal}
+                    onClick={() => openWheelsOutModal(null)}
                     className="touch-btn sm:w-52 min-h-[88px] rounded-2xl bg-slate-100 hover:bg-slate-200 border-2 border-slate-300 text-slate-800 px-5 font-bold text-sm flex flex-col items-center justify-center"
                   >
                     <span>Jump to</span>
@@ -1187,6 +1393,42 @@ export function LoggerClient() {
             </div>
 
             <div className="p-6 overflow-y-auto space-y-5">
+              {/* Editable Wheels Out Time Strip */}
+              <div className="rounded-2xl bg-slate-50 border border-slate-200 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 text-sm">
+                  <Clock className="w-4 h-4 text-slate-600" />
+                  <span className="font-bold text-slate-700">Wheels Out Time:</span>
+                  <span
+                    id="modal-wheels-out-time"
+                    className="font-mono font-extrabold text-slate-950 bg-white border border-slate-200 px-2.5 py-0.5 rounded-lg tabular-nums"
+                  >
+                    {manualWheelsOutIso
+                      ? `${formatTimeClock(manualWheelsOutIso)} (Manual)`
+                      : "Now (Live Clock)"}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  {manualWheelsOutIso && (
+                    <button
+                      type="button"
+                      onClick={() => setManualWheelsOutIso(null)}
+                      className="h-9 px-3 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-xs font-bold text-slate-700"
+                    >
+                      Use Now
+                    </button>
+                  )}
+                  <button
+                    id="btn-modal-edit-wheels-out"
+                    type="button"
+                    onClick={() => openTimeKeypad("SET_WHEELS_OUT")}
+                    className="h-9 px-3.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-xs font-bold text-slate-900 inline-flex items-center gap-1.5"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                    Edit Time
+                  </button>
+                </div>
+              </div>
+
               {/* Dominant 1-Tap Primary Action */}
               {modalFlagCount === 0 ? (
                 <button
@@ -1238,6 +1480,61 @@ export function LoggerClient() {
           </div>
         </div>
       )}
+
+      {/* Gloved-Hand Manual Time Keypad Modal */}
+      <TimeKeypadModal
+        open={keypadTarget !== null}
+        title={
+          keypadTarget === "START_WHEELS_IN"
+            ? `Manual Wheels In — ${currentRoom?.name ?? ""}`
+            : keypadTarget === "EDIT_WHEELS_IN"
+            ? "Edit Wheels In Time"
+            : keypadTarget === "SET_OR_EDIT_SCOPE_IN"
+            ? activeCase?.scopeInAt
+              ? "Edit Scope In Time"
+              : "Set Scope In Time"
+            : keypadTarget === "SET_OR_EDIT_SCOPE_OUT"
+            ? activeCase?.scopeOutAt
+              ? "Edit Scope Out Time"
+              : "Set Scope Out Time"
+            : "Set Wheels Out Time"
+        }
+        subtitle={
+          keypadTarget === "START_WHEELS_IN"
+            ? `${selectedTier?.name ?? "Case"} · ${effectiveBlockMinutes}m block`
+            : activeCase
+            ? `${activeCase.caseCode} · ${currentRoom?.name ?? ""}`
+            : undefined
+        }
+        confirmLabel={
+          keypadTarget === "START_WHEELS_IN"
+            ? "Start Case at Entered Time"
+            : keypadTarget === "SET_WHEELS_OUT"
+            ? closeModalOpen
+              ? "Apply Wheels Out Time"
+              : "Continue to Close Case"
+            : undefined
+        }
+        operationalDate={activeCase?.operationalDate ?? data.operationalDate}
+        initialIso={
+          keypadTarget === "EDIT_WHEELS_IN"
+            ? activeCase?.wheelsInAt ?? null
+            : keypadTarget === "SET_OR_EDIT_SCOPE_IN"
+            ? activeCase?.scopeInAt ?? null
+            : keypadTarget === "SET_OR_EDIT_SCOPE_OUT"
+            ? activeCase?.scopeOutAt ?? null
+            : keypadTarget === "SET_WHEELS_OUT"
+            ? manualWheelsOutIso
+            : null
+        }
+        busy={busy}
+        errorMessage={keypadError}
+        onClose={() => {
+          setKeypadTarget(null);
+          setKeypadError(null);
+        }}
+        onConfirm={handleKeypadConfirm}
+      />
 
       {/* Same-Day Cancellation Modal */}
       <CancellationModal
