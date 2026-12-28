@@ -113,6 +113,8 @@ export async function GET(request: Request) {
       scheduledStartOverride: c.scheduledStartOverride,
       scheduledBlockMinutes: c.scheduledBlockMinutes,
       wheelsInAt: c.wheelsInAt,
+      patientReadyAt: c.patientReadyAt,
+      physicianInRoomAt: c.physicianInRoomAt,
       scopeInAt: c.scopeInAt,
       scopeOutAt: c.scopeOutAt,
       status: c.status,
@@ -191,12 +193,18 @@ export async function POST(request: Request) {
   }
 
   const wheelsInAt = new Date(body.wheelsInAt);
+  const patientReadyAt = body.patientReadyAt ? new Date(body.patientReadyAt) : null;
+  const physicianInRoomAt = body.physicianInRoomAt
+    ? new Date(body.physicianInRoomAt)
+    : null;
   const scopeInAt = body.scopeInAt ? new Date(body.scopeInAt) : null;
   const scopeOutAt = body.scopeOutAt ? new Date(body.scopeOutAt) : null;
   const wheelsOutAt = body.wheelsOutAt ? new Date(body.wheelsOutAt) : null;
 
   const tsError = validateChronologicalTimestamps({
     wheelsInAt,
+    patientReadyAt,
+    physicianInRoomAt,
     scopeInAt,
     scopeOutAt,
     wheelsOutAt,
@@ -237,6 +245,8 @@ export async function POST(request: Request) {
       scheduledStartOverride: body.scheduledStartOverride ?? null,
       scheduledBlockMinutes: body.scheduledBlockMinutes,
       wheelsInAt,
+      patientReadyAt,
+      physicianInRoomAt,
       scopeInAt,
       scopeOutAt,
       wheelsOutAt,

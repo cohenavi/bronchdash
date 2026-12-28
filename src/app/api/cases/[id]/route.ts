@@ -115,7 +115,21 @@ export async function PATCH(
 
   let needsTurnoverRecompute = false;
 
-  if (body.action === "SCOPE_IN") {
+  if (body.action === "PATIENT_READY") {
+    if (existing.status === "COMPLETED") {
+      return NextResponse.json({ error: "Case already completed" }, { status: 409 });
+    }
+    updateData.patientReadyAt = body.patientReadyAt
+      ? new Date(body.patientReadyAt)
+      : now;
+  } else if (body.action === "PHYSICIAN_IN_ROOM") {
+    if (existing.status === "COMPLETED") {
+      return NextResponse.json({ error: "Case already completed" }, { status: 409 });
+    }
+    updateData.physicianInRoomAt = body.physicianInRoomAt
+      ? new Date(body.physicianInRoomAt)
+      : now;
+  } else if (body.action === "SCOPE_IN") {
     if (existing.status !== "IN_ROOM") {
       return NextResponse.json(
         { error: "Case must be IN_ROOM to record Scope In" },
@@ -171,6 +185,16 @@ export async function PATCH(
       updateData.wheelsInAt = new Date(body.wheelsInAt);
       needsTurnoverRecompute = true;
     }
+    if (body.patientReadyAt !== undefined) {
+      updateData.patientReadyAt = body.patientReadyAt
+        ? new Date(body.patientReadyAt)
+        : null;
+    }
+    if (body.physicianInRoomAt !== undefined) {
+      updateData.physicianInRoomAt = body.physicianInRoomAt
+        ? new Date(body.physicianInRoomAt)
+        : null;
+    }
     if (body.scopeInAt !== undefined) {
       updateData.scopeInAt = body.scopeInAt ? new Date(body.scopeInAt) : null;
     }
@@ -185,6 +209,14 @@ export async function PATCH(
 
   // Validate chronological ordering of timestamps after merge
   const finalWheelsIn = (updateData.wheelsInAt as Date | undefined) ?? existing.wheelsInAt;
+  const finalPatientReady =
+    updateData.patientReadyAt !== undefined
+      ? (updateData.patientReadyAt as Date | null)
+      : existing.patientReadyAt;
+  const finalPhysicianInRoom =
+    updateData.physicianInRoomAt !== undefined
+      ? (updateData.physicianInRoomAt as Date | null)
+      : existing.physicianInRoomAt;
   const finalScopeIn =
     updateData.scopeInAt !== undefined
       ? (updateData.scopeInAt as Date | null)
@@ -198,9 +230,44 @@ export async function PATCH(
       ? (updateData.wheelsOutAt as Date | null)
       : existing.wheelsOutAt;
 
+  if (finalPatientReady && finalPatientReady.getTime() < finalWheelsIn.getTime()) {
+    return NextResponse.json(
+      { error: "Patient Ready cannot be earlier than Wheels In" },
+      { status: 400 }
+    );
+  }
+  if (
+    finalPhysicianInRoom &&
+    finalPhysicianInRoom.getTime() < finalWheelsIn.getTime()
+  ) {
+    return NextResponse.json(
+      { error: "Physician in Room cannot be earlier than Wheels In" },
+      { status: 400 }
+    );
+  }
   if (finalScopeIn && finalScopeIn.getTime() < finalWheelsIn.getTime()) {
     return NextResponse.json(
       { error: "Scope In cannot be earlier than Wheels In" },
+      { status: 400 }
+    );
+  }
+  if (
+    finalPatientReady &&
+    finalScopeIn &&
+    finalPatientReady.getTime() > finalScopeIn.getTime()
+  ) {
+    return NextResponse.json(
+      { error: "Patient Ready cannot be later than Scope In" },
+      { status: 400 }
+    );
+  }
+  if (
+    finalPhysicianInRoom &&
+    finalScopeIn &&
+    finalPhysicianInRoom.getTime() > finalScopeIn.getTime()
+  ) {
+    return NextResponse.json(
+      { error: "Physician in Room cannot be later than Scope In" },
       { status: 400 }
     );
   }

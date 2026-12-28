@@ -253,7 +253,7 @@ export function ExecutiveReportClient() {
               <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-500 mb-3">
                 1. Core Operational KPIs vs. Targets
               </h3>
-              <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
                 <div className="rounded-2xl border border-slate-200 p-3.5 bg-slate-50/50">
                   <div className="text-[10px] font-bold uppercase text-slate-500">
                     Completed Cases
@@ -275,6 +275,17 @@ export function ExecutiveReportClient() {
                   <div className="text-[11px] text-slate-500 mt-0.5">
                     Goal ≥ {data.goals.fcotsPercent.target}% ({data.metrics.fcots.onTimeCount}/
                     {data.metrics.fcots.totalFirstCases})
+                  </div>
+                </div>
+                <div className="rounded-2xl border border-slate-200 p-3.5 bg-slate-50/50">
+                  <div className="text-[10px] font-bold uppercase text-slate-500">
+                    WI → Ready Prep
+                  </div>
+                  <div className="text-2xl font-black tabular-nums mt-1">
+                    {fmtMin(data.metrics.preScopePrep.avgWheelsInToReadyMinutes)}
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    1st time-out (n={data.metrics.preScopePrep.measuredCount})
                   </div>
                 </div>
                 <div className="rounded-2xl border border-slate-200 p-3.5 bg-slate-50/50">
@@ -573,6 +584,8 @@ export function ExecutiveReportClient() {
                       <th className="text-right px-3 py-2">Cases</th>
                       <th className="text-left px-3 py-2">Rooms Worked</th>
                       <th className="text-right px-3 py-2">FCOTS</th>
+                      <th className="text-right px-3 py-2">Ready → MD</th>
+                      <th className="text-right px-3 py-2">MD → Scope</th>
                       <th className="text-right px-3 py-2">Avg Var</th>
                       <th className="text-right px-3 py-2">In Block</th>
                       <th className="text-right px-3 py-2">Complications</th>
@@ -592,6 +605,12 @@ export function ExecutiveReportClient() {
                         </td>
                         <td className="px-3 py-2 text-right font-mono">
                           {fmtPct(row.fcotsRatePercent)}
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono">
+                          {fmtSigned(row.avgPatientReadyToPhysicianMinutes)}
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono">
+                          {fmtMin(row.avgPhysicianToScopeMinutes)}
                         </td>
                         <td className="px-3 py-2 text-right font-mono">
                           {fmtSigned(row.avgVarianceMinutes)}

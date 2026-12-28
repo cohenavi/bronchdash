@@ -58,9 +58,14 @@ export async function GET(request: Request) {
       "scheduled_start_override",
       "scheduled_block_min",
       "wheels_in_iso",
+      "patient_ready_iso",
+      "physician_in_room_iso",
       "scope_in_iso",
       "scope_out_iso",
       "wheels_out_iso",
+      "wheels_in_to_ready_min",
+      "ready_to_physician_min",
+      "physician_to_scope_min",
       "procedure_duration_min",
       "block_variance_min",
       "room_occupied_min",
@@ -73,6 +78,17 @@ export async function GET(request: Request) {
     ];
 
     const rows = cases.map((c) => {
+      const wiToReady = c.patientReadyAt
+        ? Math.round(diffMinutes(c.wheelsInAt, c.patientReadyAt) * 10) / 10
+        : "";
+      const readyToMd =
+        c.patientReadyAt && c.physicianInRoomAt
+          ? Math.round(diffMinutes(c.patientReadyAt, c.physicianInRoomAt) * 10) / 10
+          : "";
+      const mdToScope =
+        c.physicianInRoomAt && c.scopeInAt
+          ? Math.round(diffMinutes(c.physicianInRoomAt, c.scopeInAt) * 10) / 10
+          : "";
       const procMin =
         c.scopeInAt && c.scopeOutAt
           ? Math.round(diffMinutes(c.scopeInAt, c.scopeOutAt) * 10) / 10
@@ -99,9 +115,14 @@ export async function GET(request: Request) {
         c.scheduledStartOverride ?? "",
         c.scheduledBlockMinutes,
         c.wheelsInAt.toISOString(),
+        c.patientReadyAt ? c.patientReadyAt.toISOString() : "",
+        c.physicianInRoomAt ? c.physicianInRoomAt.toISOString() : "",
         c.scopeInAt ? c.scopeInAt.toISOString() : "",
         c.scopeOutAt ? c.scopeOutAt.toISOString() : "",
         c.wheelsOutAt ? c.wheelsOutAt.toISOString() : "",
+        wiToReady,
+        readyToMd,
+        mdToScope,
         procMin,
         variance,
         occMin,

@@ -20,6 +20,7 @@ export interface CaseMetricInput {
   scheduledStartOverride: string | null;
   scheduledBlockMinutes: number;
   wheelsInAt: Date;
+  patientReadyAt?: Date | null;
   scopeInAt: Date | null;
   scopeOutAt: Date | null;
   wheelsOutAt: Date | null;
@@ -147,6 +148,10 @@ export interface WindowMetrics {
   volumeAndMix: {
     totalCases: number;
     byTier: ProcedureMixItem[];
+  };
+  preScopePrep: {
+    avgWheelsInToReadyMinutes: number | null;
+    measuredCount: number;
   };
   caseContext: CaseContextSummary;
   delayDrivers: {
@@ -459,6 +464,15 @@ export function computeWindowMetrics(
     }
   }
 
+  // 5a. Pre-Scope Rooming & First Time-Out Prep (Wheels In -> Patient Ready)
+  const wiToReadyMins: number[] = [];
+  for (const c of completedCases) {
+    if (!c.patientReadyAt) continue;
+    const gap = diffMinutes(c.wheelsInAt, c.patientReadyAt);
+    if (gap >= 0) wiToReadyMins.push(gap);
+  }
+  const wiToReadyMean = computeMean(wiToReadyMins);
+
   // 5b. Case Context Breakdown (OP/IP/ICU, Add-On, Anesthesia)
   let outpatientCount = 0;
   let inpatientCount = 0;
@@ -654,6 +668,11 @@ export function computeWindowMetrics(
     volumeAndMix: {
       totalCases: totalCompleted,
       byTier,
+    },
+    preScopePrep: {
+      avgWheelsInToReadyMinutes:
+        wiToReadyMean !== null ? round1(wiToReadyMean) : null,
+      measuredCount: wiToReadyMins.length,
     },
     caseContext,
     delayDrivers: {

@@ -51,6 +51,8 @@ interface LiveRoomBoard {
     anesthesiaType: string;
     delayReasonLabel: string | null;
     wheelsInAt: string;
+    patientReadyAt: string | null;
+    physicianInRoomAt: string | null;
     scopeInAt: string | null;
     scopeOutAt: string | null;
     physicianName: string | null;
@@ -576,6 +578,33 @@ export function LiveBoardClient({
                         />
                       </div>
                     </div>
+
+                    {active.patientReadyAt && (
+                      <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-900 border border-emerald-300 tabular-nums">
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          Patient Ready {formatTimeClock(active.patientReadyAt)}
+                        </span>
+                        {!embedded &&
+                          showStaffPhysicians &&
+                          active.physicianInRoomAt && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-100 text-sky-900 border border-sky-300 tabular-nums">
+                              <UserCheck className="w-3.5 h-3.5" />
+                              MD In {formatTimeClock(active.physicianInRoomAt)}
+                            </span>
+                          )}
+                      </div>
+                    )}
+
+                    {!active.patientReadyAt &&
+                      !embedded &&
+                      showStaffPhysicians &&
+                      active.physicianInRoomAt && (
+                        <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-100 text-sky-900 border border-sky-300 text-xs font-bold tabular-nums">
+                          <UserCheck className="w-3.5 h-3.5" />
+                          MD In {formatTimeClock(active.physicianInRoomAt)}
+                        </div>
+                      )}
 
                     {active.delayReasonLabel && (
                       <div className="inline-flex items-center gap-1.5 text-xs font-bold text-rose-600 dark:text-rose-300">

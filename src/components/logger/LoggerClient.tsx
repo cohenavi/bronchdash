@@ -65,6 +65,8 @@ type UndoAction =
 type TimeKeypadTarget =
   | "START_WHEELS_IN"
   | "EDIT_WHEELS_IN"
+  | "SET_OR_EDIT_PATIENT_READY"
+  | "SET_OR_EDIT_PHYSICIAN_IN_ROOM"
   | "SET_OR_EDIT_SCOPE_IN"
   | "SET_OR_EDIT_SCOPE_OUT"
   | "SET_WHEELS_OUT";
@@ -614,9 +616,60 @@ export function LoggerClient() {
     }
   };
 
+  // Optional pre-scope milestones: Patient Ready (1st Time-Out Done) & Physician in Room
+  const handlePreScopeMilestone = async (
+    action: "PATIENT_READY" | "PHYSICIAN_IN_ROOM",
+    manualIso?: string
+  ): Promise<boolean> => {
+    const active = currentRoom?.activeCase;
+    if (!active || busy) return false;
+    setBusy(true);
+    const capturedIso = manualIso ?? new Date().toISOString();
+    const payload: Record<string, unknown> = { action };
+    if (action === "PATIENT_READY") payload.patientReadyAt = capturedIso;
+    if (action === "PHYSICIAN_IN_ROOM") payload.physicianInRoomAt = capturedIso;
+    const label = action === "PATIENT_READY" ? "Patient Ready" : "Physician in Room";
+    try {
+      const res = await fetch(`/api/cases/${active.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const body = await res.json();
+      if (!res.ok) throw new Error(body.error || `Failed to record ${label}`);
+      showToast(`${label} recorded (${formatTimeClock(capturedIso)}) for ${active.caseCode}`);
+      await fetchState();
+      return true;
+    } catch (err) {
+      if (isLikelyNetworkError(err)) {
+        setIsOnline(false);
+        const nextQueue = enqueueOfflineTap({
+          label: `${label} (${active.caseCode} · ${formatTimeClock(capturedIso)})`,
+          url: `/api/cases/${active.id}`,
+          method: "PATCH",
+          body: payload,
+        });
+        setQueuedTaps(nextQueue);
+        showToast(`Offline — ${label} (${formatTimeClock(capturedIso)}) queued for sync`);
+        return true;
+      }
+      const msg = err instanceof Error ? err.message : "Update failed";
+      if (manualIso) setKeypadError(msg);
+      showToast(msg, "error");
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+
   // Edit an already-recorded milestone timestamp via the touch keypad
   const handleEditActiveTimestamp = async (
-    field: "wheelsInAt" | "scopeInAt" | "scopeOutAt",
+    field:
+      | "wheelsInAt"
+      | "patientReadyAt"
+      | "physicianInRoomAt"
+      | "scopeInAt"
+      | "scopeOutAt",
     iso: string,
     label: string
   ): Promise<boolean> => {
@@ -707,6 +760,26 @@ export function LoggerClient() {
 
     if (keypadTarget === "EDIT_WHEELS_IN") {
       const ok = await handleEditActiveTimestamp("wheelsInAt", iso, "Wheels In");
+      if (ok) setKeypadTarget(null);
+      return;
+    }
+
+    if (keypadTarget === "SET_OR_EDIT_PATIENT_READY") {
+      const ok = active.patientReadyAt
+        ? await handleEditActiveTimestamp("patientReadyAt", iso, "Patient Ready")
+        : await handlePreScopeMilestone("PATIENT_READY", iso);
+      if (ok) setKeypadTarget(null);
+      return;
+    }
+
+    if (keypadTarget === "SET_OR_EDIT_PHYSICIAN_IN_ROOM") {
+      const ok = active.physicianInRoomAt
+        ? await handleEditActiveTimestamp(
+            "physicianInRoomAt",
+            iso,
+            "Physician in Room"
+          )
+        : await handlePreScopeMilestone("PHYSICIAN_IN_ROOM", iso);
       if (ok) setKeypadTarget(null);
       return;
     }
@@ -883,7 +956,13 @@ export function LoggerClient() {
   // Recent cases timestamp adjustments
   const handleAdjustCaseTime = async (
     caseItem: ProcedureCaseDto,
-    field: "wheelsInAt" | "scopeInAt" | "scopeOutAt" | "wheelsOutAt",
+    field:
+      | "wheelsInAt"
+      | "patientReadyAt"
+      | "physicianInRoomAt"
+      | "scopeInAt"
+      | "scopeOutAt"
+      | "wheelsOutAt",
     deltaMinutes: number
   ) => {
     const currentVal = caseItem[field];
@@ -1922,6 +2001,103 @@ export function LoggerClient() {
                   </div>
                 )}
 
+              {/* Optional Pre-Scope Milestones: Patient Ready (1st Time-Out Done) & Physician in Room */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {/* Patient Ready (First Time-Out Completed) */}
+                <div
+                  className={`rounded-2xl border-2 p-3.5 flex items-center justify-between gap-3 ${
+                    activeCase.patientReadyAt
+                      ? "bg-emerald-50/80 border-emerald-300"
+                      : "bg-slate-50 border-slate-200"
+                  }`}
+                >
+                  <button
+                    id="btn-step-patient-ready"
+                    type="button"
+                    disabled={busy || Boolean(activeCase.patientReadyAt)}
+                    onClick={() => handlePreScopeMilestone("PATIENT_READY")}
+                    className="flex-1 text-left min-h-[52px] flex items-center gap-3 disabled:cursor-default"
+                  >
+                    <div
+                      className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ${
+                        activeCase.patientReadyAt
+                          ? "bg-emerald-600 text-white"
+                          : "bg-white border-2 border-emerald-400 text-emerald-700"
+                      }`}
+                    >
+                      <CheckCircle2 className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                        After Wheels In · 1st Time-Out Done
+                      </div>
+                      <div className="text-base font-extrabold text-slate-900 leading-tight">
+                        {activeCase.patientReadyAt
+                          ? `Patient Ready · ${formatTimeClock(activeCase.patientReadyAt)}`
+                          : "Tap: Patient Ready"}
+                      </div>
+                    </div>
+                  </button>
+                  <button
+                    id="btn-edit-time-patient-ready"
+                    type="button"
+                    disabled={busy}
+                    onClick={() => openTimeKeypad("SET_OR_EDIT_PATIENT_READY")}
+                    className="min-h-[44px] px-3 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 text-xs font-bold text-slate-800 inline-flex items-center gap-1 shrink-0"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                    {activeCase.patientReadyAt ? "Edit" : "Keypad"}
+                  </button>
+                </div>
+
+                {/* Physician in Room */}
+                <div
+                  className={`rounded-2xl border-2 p-3.5 flex items-center justify-between gap-3 ${
+                    activeCase.physicianInRoomAt
+                      ? "bg-sky-50/80 border-sky-300"
+                      : "bg-slate-50 border-slate-200"
+                  }`}
+                >
+                  <button
+                    id="btn-step-physician-in-room"
+                    type="button"
+                    disabled={busy || Boolean(activeCase.physicianInRoomAt)}
+                    onClick={() => handlePreScopeMilestone("PHYSICIAN_IN_ROOM")}
+                    className="flex-1 text-left min-h-[52px] flex items-center gap-3 disabled:cursor-default"
+                  >
+                    <div
+                      className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ${
+                        activeCase.physicianInRoomAt
+                          ? "bg-sky-700 text-white"
+                          : "bg-white border-2 border-sky-400 text-sky-700"
+                      }`}
+                    >
+                      <UserCheck className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                        Attending Room Arrival
+                      </div>
+                      <div className="text-base font-extrabold text-slate-900 leading-tight">
+                        {activeCase.physicianInRoomAt
+                          ? `Physician in Room · ${formatTimeClock(activeCase.physicianInRoomAt)}`
+                          : "Tap: Physician in Room"}
+                      </div>
+                    </div>
+                  </button>
+                  <button
+                    id="btn-edit-time-physician-in-room"
+                    type="button"
+                    disabled={busy}
+                    onClick={() => openTimeKeypad("SET_OR_EDIT_PHYSICIAN_IN_ROOM")}
+                    className="min-h-[44px] px-3 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 text-xs font-bold text-slate-800 inline-flex items-center gap-1 shrink-0"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                    {activeCase.physicianInRoomAt ? "Edit" : "Keypad"}
+                  </button>
+                </div>
+              </div>
+
               {/* 4-Step Milestone Timeline Strip with Per-Step Manual Time Edit / Entry */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                 {[
@@ -2276,6 +2452,14 @@ export function LoggerClient() {
             ? `Manual Wheels In — ${currentRoom?.name ?? ""}`
             : keypadTarget === "EDIT_WHEELS_IN"
             ? "Edit Wheels In Time"
+            : keypadTarget === "SET_OR_EDIT_PATIENT_READY"
+            ? activeCase?.patientReadyAt
+              ? "Edit Patient Ready Time"
+              : "Set Patient Ready Time"
+            : keypadTarget === "SET_OR_EDIT_PHYSICIAN_IN_ROOM"
+            ? activeCase?.physicianInRoomAt
+              ? "Edit Physician in Room Time"
+              : "Set Physician in Room Time"
             : keypadTarget === "SET_OR_EDIT_SCOPE_IN"
             ? activeCase?.scopeInAt
               ? "Edit Scope In Time"
@@ -2306,6 +2490,10 @@ export function LoggerClient() {
         initialIso={
           keypadTarget === "EDIT_WHEELS_IN"
             ? activeCase?.wheelsInAt ?? null
+            : keypadTarget === "SET_OR_EDIT_PATIENT_READY"
+            ? activeCase?.patientReadyAt ?? null
+            : keypadTarget === "SET_OR_EDIT_PHYSICIAN_IN_ROOM"
+            ? activeCase?.physicianInRoomAt ?? null
             : keypadTarget === "SET_OR_EDIT_SCOPE_IN"
             ? activeCase?.scopeInAt ?? null
             : keypadTarget === "SET_OR_EDIT_SCOPE_OUT"

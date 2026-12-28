@@ -53,6 +53,8 @@ export interface ProcedureCaseDto {
   scheduledStartOverride: string | null;
   scheduledBlockMinutes: number;
   wheelsInAt: string;
+  patientReadyAt: string | null;
+  physicianInRoomAt: string | null;
   scopeInAt: string | null;
   scopeOutAt: string | null;
   wheelsOutAt: string | null;

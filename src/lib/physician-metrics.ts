@@ -11,6 +11,8 @@ export interface PhysicianSummaryRow {
   fcotsTotal: number;
   avgVarianceMinutes: number | null;
   withinBlockPercent: number | null;
+  avgPatientReadyToPhysicianMinutes: number | null;
+  avgPhysicianToScopeMinutes: number | null;
   complicationsCount: number;
 }
 
@@ -23,6 +25,8 @@ export interface PhysicianCaseInput {
   scheduledStartOverride: string | null;
   scheduledBlockMinutes: number;
   wheelsInAt: Date;
+  patientReadyAt?: Date | null;
+  physicianInRoomAt?: Date | null;
   scopeInAt: Date | null;
   scopeOutAt: Date | null;
   status: string;
@@ -88,6 +92,8 @@ export function computePhysicianSummary(
     }
 
     const variances: number[] = [];
+    const readyToMdGaps: number[] = [];
+    const mdToScopeGaps: number[] = [];
     let within = 0;
     let complicationsCount = 0;
 
@@ -98,6 +104,13 @@ export function computePhysicianSummary(
           variances.push(actual - c.scheduledBlockMinutes);
           if (actual <= c.scheduledBlockMinutes) within++;
         }
+      }
+      if (c.patientReadyAt && c.physicianInRoomAt) {
+        readyToMdGaps.push(diffMinutes(c.patientReadyAt, c.physicianInRoomAt));
+      }
+      if (c.physicianInRoomAt && c.scopeInAt) {
+        const gap = diffMinutes(c.physicianInRoomAt, c.scopeInAt);
+        if (gap >= 0) mdToScopeGaps.push(gap);
       }
       if (
         c.complicationPneumothorax ||
@@ -110,11 +123,9 @@ export function computePhysicianSummary(
       }
     }
 
-    const avgVariance =
-      variances.length > 0
-        ? Math.round(
-            (variances.reduce((a, b) => a + b, 0) / variances.length) * 10
-          ) / 10
+    const avg = (arr: number[]) =>
+      arr.length > 0
+        ? Math.round((arr.reduce((a, b) => a + b, 0) / arr.length) * 10) / 10
         : null;
 
     rows.push({
@@ -131,11 +142,13 @@ export function computePhysicianSummary(
           : null,
       fcotsOnTime: onTime,
       fcotsTotal: firstCases.length,
-      avgVarianceMinutes: avgVariance,
+      avgVarianceMinutes: avg(variances),
       withinBlockPercent:
         variances.length > 0
           ? Math.round((within / variances.length) * 1000) / 10
           : null,
+      avgPatientReadyToPhysicianMinutes: avg(readyToMdGaps),
+      avgPhysicianToScopeMinutes: avg(mdToScopeGaps),
       complicationsCount,
     });
   }

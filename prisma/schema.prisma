@@ -73,6 +73,8 @@ model ProcedureCase {
   scheduledStartOverride       String?        // Optional HH:mm override for FCOTS
   scheduledBlockMinutes        Int
   wheelsInAt                   DateTime
+  patientReadyAt               DateTime?      // After Wheels In once first time-out is completed
+  physicianInRoomAt            DateTime?      // When attending physician enters the room
   scopeInAt                    DateTime?
   scopeOutAt                   DateTime?
   wheelsOutAt                  DateTime?

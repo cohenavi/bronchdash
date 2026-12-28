@@ -173,9 +173,18 @@ export async function seedDemoDatabase(
             wheelsInAt.getHours() * 60 + wheelsInAt.getMinutes();
           if (wheelsInMinOfDay > 16 * 60 + 25) break;
 
-          // Pre-scope prep: 9-16 min
+          // Pre-scope prep: 9-16 min, split into Patient Ready (first time-out done) + Physician in Room
           const prepMin = 9 + Math.floor(rand() * 8);
           const scopeInAt = new Date(wheelsInAt.getTime() + prepMin * 60000);
+          const readyOffsetMin = Math.min(prepMin - 3, 4 + Math.floor(rand() * 4)); // 4-7 min after Wheels In
+          const patientReadyAt = new Date(wheelsInAt.getTime() + readyOffsetMin * 60000);
+          // Physician arrives between 1 min before Patient Ready and (prepMin - 2) min after Wheels In
+          const mdDeltaFromReady = Math.floor(rand() * 6) - 1; // -1 to +4 min relative to Patient Ready
+          const mdOffsetMin = Math.max(
+            2,
+            Math.min(prepMin - 2, readyOffsetMin + mdDeltaFromReady)
+          );
+          const physicianInRoomAt = new Date(wheelsInAt.getTime() + mdOffsetMin * 60000);
 
           // Actual scope duration relative to scheduled block
           const overBlock = rand() < 0.21;
@@ -261,6 +270,8 @@ export async function seedDemoDatabase(
               scheduledStartOverride: null,
               scheduledBlockMinutes: tier.defaultBlockMinutes,
               wheelsInAt,
+              patientReadyAt,
+              physicianInRoomAt,
               scopeInAt,
               scopeOutAt,
               wheelsOutAt,

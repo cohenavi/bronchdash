@@ -2,7 +2,7 @@
 
 ## Planned Metrics & Workflow Enhancements
 
-- [ ] **Additional Procedure Milestones & Metrics (`Patient Ready` & `Physician in Room`)**
+- [x] **Additional Procedure Milestones & Metrics (`Patient Ready` & `Physician in Room`)**
   - Implementation of additional metrics to monitor including:
     - **Patient Ready** — occurs after `Wheels In` once the first time-out is completed (`patientReadyAt`).
     - **Physician in Room** — records when the attending physician enters the procedure room (`physicianInRoomAt`).

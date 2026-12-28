@@ -92,6 +92,12 @@ export function CaseEditorModal({
   const [wheelsInTime, setWheelsInTime] = useState(
     initialCase ? isoToHHMM(initialCase.wheelsInAt) : "08:30"
   );
+  const [patientReadyTime, setPatientReadyTime] = useState(
+    initialCase ? isoToHHMM(initialCase.patientReadyAt) : "08:35"
+  );
+  const [physicianInRoomTime, setPhysicianInRoomTime] = useState(
+    initialCase ? isoToHHMM(initialCase.physicianInRoomAt) : "08:37"
+  );
   const [scopeInTime, setScopeInTime] = useState(
     initialCase ? isoToHHMM(initialCase.scopeInAt) : "08:40"
   );
@@ -136,6 +142,12 @@ export function CaseEditorModal({
       return;
     }
 
+    const patientReadyIso = patientReadyTime
+      ? combineLocalDateAndTime(operationalDate, patientReadyTime)
+      : null;
+    const physicianInRoomIso = physicianInRoomTime
+      ? combineLocalDateAndTime(operationalDate, physicianInRoomTime)
+      : null;
     const scopeInIso = scopeInTime
       ? combineLocalDateAndTime(operationalDate, scopeInTime)
       : null;
@@ -158,6 +170,8 @@ export function CaseEditorModal({
       scheduledBlockMinutes: Number(scheduledBlockMinutes),
       scheduledStartOverride: scheduledStartOverride || null,
       wheelsInAt: wheelsInIso,
+      patientReadyAt: patientReadyIso,
+      physicianInRoomAt: physicianInRoomIso,
       scopeInAt: scopeInIso,
       scopeOutAt: scopeOutIso,
       wheelsOutAt: wheelsOutIso,
@@ -456,7 +470,7 @@ export function CaseEditorModal({
               </div>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <div>
                 <label
                   htmlFor="editor-wheels-in"
@@ -471,6 +485,38 @@ export function CaseEditorModal({
                   value={wheelsInTime}
                   onChange={(e) => setWheelsInTime(e.target.value)}
                   className="w-full h-10 rounded-xl border border-slate-300 bg-white px-2.5 text-sm font-mono font-bold"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="editor-patient-ready"
+                  className="block text-[11px] font-bold uppercase text-emerald-700 mb-1"
+                >
+                  Patient Ready
+                </label>
+                <input
+                  id="editor-patient-ready"
+                  type="time"
+                  value={patientReadyTime}
+                  onChange={(e) => setPatientReadyTime(e.target.value)}
+                  className="w-full h-10 rounded-xl border border-emerald-300 bg-white px-2.5 text-sm font-mono font-bold"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="editor-physician-in-room"
+                  className="block text-[11px] font-bold uppercase text-sky-700 mb-1"
+                >
+                  Physician in Room
+                </label>
+                <input
+                  id="editor-physician-in-room"
+                  type="time"
+                  value={physicianInRoomTime}
+                  onChange={(e) => setPhysicianInRoomTime(e.target.value)}
+                  className="w-full h-10 rounded-xl border border-sky-300 bg-white px-2.5 text-sm font-mono font-bold"
                 />
               </div>
 

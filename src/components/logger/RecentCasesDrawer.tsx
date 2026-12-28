@@ -19,17 +19,31 @@ interface RecentCasesDrawerProps {
   onClose: () => void;
   onAdjustTime: (
     caseItem: ProcedureCaseDto,
-    field: "wheelsInAt" | "scopeInAt" | "scopeOutAt" | "wheelsOutAt",
+    field:
+      | "wheelsInAt"
+      | "patientReadyAt"
+      | "physicianInRoomAt"
+      | "scopeInAt"
+      | "scopeOutAt"
+      | "wheelsOutAt",
     deltaMinutes: number
   ) => Promise<void>;
   onUpdateFlags: (caseId: string, flags: ComplicationFlags) => Promise<void>;
 }
 
 const TIME_FIELDS: Array<{
-  key: "wheelsInAt" | "scopeInAt" | "scopeOutAt" | "wheelsOutAt";
+  key:
+    | "wheelsInAt"
+    | "patientReadyAt"
+    | "physicianInRoomAt"
+    | "scopeInAt"
+    | "scopeOutAt"
+    | "wheelsOutAt";
   label: string;
 }> = [
   { key: "wheelsInAt", label: "Wheels In" },
+  { key: "patientReadyAt", label: "Patient Ready" },
+  { key: "physicianInRoomAt", label: "Physician In" },
   { key: "scopeInAt", label: "Scope In" },
   { key: "scopeOutAt", label: "Scope Out" },
   { key: "wheelsOutAt", label: "Wheels Out" },

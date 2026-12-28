@@ -33,6 +33,8 @@ export const updateCaseSchema = z
   .object({
     action: z
       .enum([
+        "PATIENT_READY",
+        "PHYSICIAN_IN_ROOM",
         "SCOPE_IN",
         "SCOPE_OUT",
         "WHEELS_OUT",
@@ -53,6 +55,8 @@ export const updateCaseSchema = z
     scheduledBlockMinutes: z.number().int().min(5).max(360).optional(),
     scheduledStartOverride: hhmmSchema.nullable().optional(),
     wheelsInAt: z.string().datetime().optional(),
+    patientReadyAt: z.string().datetime().nullable().optional(),
+    physicianInRoomAt: z.string().datetime().nullable().optional(),
     scopeInAt: z.string().datetime().nullable().optional(),
     scopeOutAt: z.string().datetime().nullable().optional(),
     wheelsOutAt: z.string().datetime().nullable().optional(),
@@ -292,6 +296,8 @@ export const adminCreateCaseSchema = z
     scheduledBlockMinutes: z.number().int().min(5).max(360),
     scheduledStartOverride: hhmmSchema.nullable().optional(),
     wheelsInAt: z.string().datetime(),
+    patientReadyAt: z.string().datetime().nullable().optional(),
+    physicianInRoomAt: z.string().datetime().nullable().optional(),
     scopeInAt: z.string().datetime().nullable().optional(),
     scopeOutAt: z.string().datetime().nullable().optional(),
     wheelsOutAt: z.string().datetime().nullable().optional(),
@@ -319,6 +325,8 @@ export const adminUpdateCaseSchema = z
     scheduledBlockMinutes: z.number().int().min(5).max(360).optional(),
     scheduledStartOverride: hhmmSchema.nullable().optional(),
     wheelsInAt: z.string().datetime().optional(),
+    patientReadyAt: z.string().datetime().nullable().optional(),
+    physicianInRoomAt: z.string().datetime().nullable().optional(),
     scopeInAt: z.string().datetime().nullable().optional(),
     scopeOutAt: z.string().datetime().nullable().optional(),
     wheelsOutAt: z.string().datetime().nullable().optional(),

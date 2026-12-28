@@ -158,6 +158,8 @@ export async function GET(request: Request) {
       scheduledStartOverride: c.scheduledStartOverride,
       scheduledBlockMinutes: c.scheduledBlockMinutes,
       wheelsInAt: c.wheelsInAt,
+      patientReadyAt: c.patientReadyAt,
+      physicianInRoomAt: c.physicianInRoomAt,
       scopeInAt: c.scopeInAt,
       scopeOutAt: c.scopeOutAt,
       wheelsOutAt: c.wheelsOutAt,

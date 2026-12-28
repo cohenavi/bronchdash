@@ -55,13 +55,34 @@ export async function recomputeRoomDayCases(
 
 export function validateChronologicalTimestamps(ts: {
   wheelsInAt: Date;
+  patientReadyAt?: Date | null;
+  physicianInRoomAt?: Date | null;
   scopeInAt: Date | null;
   scopeOutAt: Date | null;
   wheelsOutAt: Date | null;
 }): string | null {
-  const { wheelsInAt, scopeInAt, scopeOutAt, wheelsOutAt } = ts;
+  const {
+    wheelsInAt,
+    patientReadyAt = null,
+    physicianInRoomAt = null,
+    scopeInAt,
+    scopeOutAt,
+    wheelsOutAt,
+  } = ts;
+  if (patientReadyAt && patientReadyAt.getTime() < wheelsInAt.getTime()) {
+    return "Patient Ready cannot be earlier than Wheels In";
+  }
+  if (physicianInRoomAt && physicianInRoomAt.getTime() < wheelsInAt.getTime()) {
+    return "Physician in Room cannot be earlier than Wheels In";
+  }
   if (scopeInAt && scopeInAt.getTime() < wheelsInAt.getTime()) {
     return "Scope In cannot be earlier than Wheels In";
+  }
+  if (patientReadyAt && scopeInAt && patientReadyAt.getTime() > scopeInAt.getTime()) {
+    return "Patient Ready cannot be later than Scope In";
+  }
+  if (physicianInRoomAt && scopeInAt && physicianInRoomAt.getTime() > scopeInAt.getTime()) {
+    return "Physician in Room cannot be later than Scope In";
   }
   if (scopeInAt && scopeOutAt && scopeOutAt.getTime() < scopeInAt.getTime()) {
     return "Scope Out cannot be earlier than Scope In";
@@ -74,6 +95,16 @@ export function validateChronologicalTimestamps(ts: {
   }
   if (wheelsOutAt && wheelsOutAt.getTime() < wheelsInAt.getTime()) {
     return "Wheels Out cannot be earlier than Wheels In";
+  }
+  if (patientReadyAt && wheelsOutAt && patientReadyAt.getTime() > wheelsOutAt.getTime()) {
+    return "Patient Ready cannot be later than Wheels Out";
+  }
+  if (
+    physicianInRoomAt &&
+    wheelsOutAt &&
+    physicianInRoomAt.getTime() > wheelsOutAt.getTime()
+  ) {
+    return "Physician in Room cannot be later than Wheels Out";
   }
   return null;
 }

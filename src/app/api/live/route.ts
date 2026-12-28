@@ -129,6 +129,10 @@ export async function GET(request: Request) {
             anesthesiaType: activeCase.anesthesiaType,
             delayReasonLabel: activeCase.delayReason?.label ?? null,
             wheelsInAt: activeCase.wheelsInAt.toISOString(),
+            patientReadyAt: activeCase.patientReadyAt?.toISOString() ?? null,
+            physicianInRoomAt: includePhysicians
+              ? (activeCase.physicianInRoomAt?.toISOString() ?? null)
+              : null,
             scopeInAt: activeCase.scopeInAt?.toISOString() ?? null,
             scopeOutAt: activeCase.scopeOutAt?.toISOString() ?? null,
             physicianName: includePhysicians

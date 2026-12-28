@@ -59,6 +59,18 @@ export async function PATCH(
   }
 
   const finalWheelsIn = body.wheelsInAt ? new Date(body.wheelsInAt) : existing.wheelsInAt;
+  const finalPatientReady =
+    body.patientReadyAt !== undefined
+      ? body.patientReadyAt
+        ? new Date(body.patientReadyAt)
+        : null
+      : existing.patientReadyAt;
+  const finalPhysicianInRoom =
+    body.physicianInRoomAt !== undefined
+      ? body.physicianInRoomAt
+        ? new Date(body.physicianInRoomAt)
+        : null
+      : existing.physicianInRoomAt;
   const finalScopeIn =
     body.scopeInAt !== undefined
       ? body.scopeInAt
@@ -80,6 +92,8 @@ export async function PATCH(
 
   const tsError = validateChronologicalTimestamps({
     wheelsInAt: finalWheelsIn,
+    patientReadyAt: finalPatientReady,
+    physicianInRoomAt: finalPhysicianInRoom,
     scopeInAt: finalScopeIn,
     scopeOutAt: finalScopeOut,
     wheelsOutAt: finalWheelsOut,
@@ -132,6 +146,8 @@ export async function PATCH(
           ? body.scheduledStartOverride
           : existing.scheduledStartOverride,
       wheelsInAt: finalWheelsIn,
+      patientReadyAt: finalPatientReady,
+      physicianInRoomAt: finalPhysicianInRoom,
       scopeInAt: finalScopeIn,
       scopeOutAt: finalScopeOut,
       wheelsOutAt: finalWheelsOut,

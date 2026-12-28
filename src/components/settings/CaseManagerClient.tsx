@@ -767,6 +767,8 @@ export function CaseManagerClient() {
                     <th className="text-right py-3 px-3">Cases</th>
                     <th className="text-left py-3 px-4">Rooms Worked</th>
                     <th className="text-right py-3 px-3">FCOTS</th>
+                    <th className="text-right py-3 px-3">Ready → MD</th>
+                    <th className="text-right py-3 px-3">MD → Scope</th>
                     <th className="text-right py-3 px-3">Avg Block Var</th>
                     <th className="text-right py-3 px-3">Within Block</th>
                     <th className="text-right py-3 px-5">Safety Events</th>
@@ -803,6 +805,16 @@ export function CaseManagerClient() {
                       <td className="py-3.5 px-3 text-right font-mono font-bold tabular-nums">
                         {row.fcotsRatePercent !== null
                           ? `${row.fcotsRatePercent.toFixed(1)}% (${row.fcotsOnTime}/${row.fcotsTotal})`
+                          : "—"}
+                      </td>
+                      <td className="py-3.5 px-3 text-right font-mono font-bold tabular-nums">
+                        {row.avgPatientReadyToPhysicianMinutes !== null
+                          ? `${row.avgPatientReadyToPhysicianMinutes > 0 ? "+" : ""}${row.avgPatientReadyToPhysicianMinutes.toFixed(1)}m`
+                          : "—"}
+                      </td>
+                      <td className="py-3.5 px-3 text-right font-mono font-bold tabular-nums">
+                        {row.avgPhysicianToScopeMinutes !== null
+                          ? `${row.avgPhysicianToScopeMinutes.toFixed(1)}m`
                           : "—"}
                       </td>
                       <td className="py-3.5 px-3 text-right font-mono font-bold tabular-nums">
