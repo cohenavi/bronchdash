@@ -10,7 +10,7 @@ Build **BronchDash**, a full-stack, zero-patient-PHI web application for trackin
    - The application MUST NEVER collect, store, log, display, or transmit any patient PHI.
    - Explicitly forbid fields for patient name, MRN, date of birth, age, sex, address, or open free-text clinical notes where staff might inadvertently type patient details (enforced via `zod` `.strict()` schemas on all API endpoints).
    - Identify cases strictly by anonymous sequential/ephemeral tokens (e.g., `RM1-001` per day or internal UUIDs).
-   - **Attending Physician Privacy Boundary:** Attending physician assignments are tracked strictly for internal room monitoring on `/logger`, `/settings`, `/settings/cases`, admin CSV exports, and opt-in admin views (`/settings/report` and PIN-gated Staff View on `/live`). Physician names and physician metrics MUST NEVER appear on the wall-mounted TV Report Card (`/report-card` or `/api/report-card`).
+   - **Attending Physician Privacy Boundary:** Attending physician assignments are tracked strictly for internal room monitoring on `/logger`, `/live` (Staff View default), `/settings`, `/settings/cases`, admin CSV exports, and opt-in admin views (`/settings/report`). Physician names, physician metrics, and `Physician in Room` (`MD In`) timestamps MUST NEVER appear on the wall-mounted TV Report Card (`/report-card`, `/api/report-card`, or embedded TV Playlist mode).
 2. **Zero External Data Leakage:**
    - All data persists locally in an embedded SQLite database (`prisma/dev.db` locally, `/data/bronchdash.db` in Docker) with zero third-party analytics, telemetry, external font CDNs, or cloud API calls.
 3. **Minimal Pre-Day Entry:**
@@ -54,17 +54,20 @@ Optimized for wall-mounted tablets and desktop browsers used by nurses and respi
   - Displays a high-visibility offline/queued banner with a manual **Sync Now** button and automatically replays queued taps in FIFO order when Wi-Fi reconnects.
 - **On-the-Fly Case Workflow (State Machine per Room):**
   1. **Start Case Setup (1-Tap Selections):**
-     - **Procedure Complexity Tier:** Large 1-tap buttons showing default scheduled block time (`Robot - 75m`, `EBUS - 45m`, `TBBx - 30m`, `Airway - 15m`).
+     - **Procedure Complexity Tier:** Large 1-tap buttons showing default scheduled block time and default sedation type (`Robot - 75m · GA`, `EBUS - 45m · Mod Sed`, `TBBx - 30m · Mod Sed`, `Airway - 15m · Mod Sed`). Selecting a tier auto-fills both its block duration and default sedation type.
      - **Optional Block Override:** 1-tap presets (`15m`, `30m`, `45m`, `60m`, `75m`, `90m`, `120m`).
      - **FCOTS Auto-Detection:** Automatically flags the room's **First Case of the Day** (`FCOTS Eligible - Target 08:30`) with a 1-tap scheduled start override if needed.
      - **Attending Physician Selector (Alphabetical):** 1-tap alphabetical attending buttons (pre-seeded: `Alnijoumi`, `Cohen`, `Debiane`, `Diaz`, `Kapadia`, `Kassab`, `Peralta`, `Simoff`) plus `Unassigned`. Selection is remembered per room across consecutive cases on the same day and can also be switched mid-case via a 1-tap badge.
-     - **Case Context Pills (Zero-PHI):** Lightweight 1-tap operational tags for **Patient Class** (`Outpatient`, `Inpatient`, `ICU`), **Schedule Type** (`Scheduled` vs. `Add-On`), and **Anesthesia Type** (`Mod Sed`, `MAC`, `GA`), also editable mid-case.
-  2. **One-Tap Milestone Buttons + Touch Time Keypad (All 4 Milestones):**
+     - **Case Context Pills (Zero-PHI):** Lightweight 1-tap operational tags for **Patient Class** (`Outpatient`, `Inpatient`), **Schedule Type** (`Scheduled` vs. `Add-On`), and **Anesthesia Type** (`Mod Sed`, `GA`), also editable mid-case.
+  2. **One-Tap Milestone Buttons + Pre-Scope Gate + Touch Time Keypad:**
      - **Step 1: Wheels In** — Starts case, records `wheelsInAt`, evaluates FCOTS (Case #1) or closes the active Turnover Timer (Case #2+).
-     - **Step 2: Scope In** — Records `scopeInAt` and displays live procedure duration timer vs. scheduled block time (progress bar turns amber at 85%, red if over 100%).
+     - **Pre-Scope Milestones (Required Before Scope In):**
+       - **Patient Ready (1st Time-Out Done):** Prominent emerald card highlighting `PATIENT READY · HH:MM` / `1st Time-Out Complete` once tapped.
+       - **Physician in Room:** Records attending room arrival (`physicianInRoomAt`).
+     - **Step 2: Scope In (Gated)** — Locked (both the primary `SCOPE IN` button and the `2. Scope In` keypad `Set Time` button, plus `409 Conflict` server-side) until **both** `Patient Ready` and `Physician in Room` are recorded. Records `scopeInAt` and displays live procedure duration timer vs. scheduled block time (progress bar turns amber at 85%, red if over 100%).
      - **Step 3: Scope Out** — Records `scopeOutAt` and locks Procedure Duration.
      - **Step 4: Wheels Out** — Opens a fast 1-tap **Case Close / Complication Check** modal (prominent green **"No Complications — Complete Case"** button plus oversized complication toggles). Records `wheelsOutAt`, completes the case, and starts the **Live Turnover Timer** (with an **End Room Day** / **Reopen** control to stop the turnover timer after the final case).
-     - **Manual Time Keypad (`TimeKeypadModal`):** Every one of the 4 milestones (`Wheels In`, `Scope In`, `Scope Out`, `Wheels Out`) supports a touch keypad to enter an exact 24-hour time instead of tapping live or to edit an already-recorded timestamp mid-case if pressed late.
+     - **Manual Time Keypad (`TimeKeypadModal`):** Every milestone (`Wheels In`, `Patient Ready`, `Physician in Room`, `Scope In`, `Scope Out`, `Wheels Out`) supports a touch keypad to enter an exact 24-hour time instead of tapping live or to edit an already-recorded timestamp mid-case if pressed late.
   3. **1-Tap Delay Reason Tagging (FCOTS & Long Turnovers):**
      - Automatically surfaces a contextual 1-tap **Delay Reason** strip when a first case starts late (`FCOTS Late`) or a room turnover exceeds the turnover target (also toggleable anytime via **Tag Delay**).
      - Pre-seeded delay reasons: `Pre-Op / Patient Late`, `Anesthesia Delay`, `Inpatient Transport`, `Room Turnover / Cleaning`, `Scope / Robot Setup`, `Attending Delay`, `Consent / Paperwork`.
@@ -86,8 +89,9 @@ Optimized for wall-mounted tablets and desktop browsers used by nurses and respi
 Live operational wallboard for charge nurses, pre-op, and recovery teams (polls every 5 seconds with live ticking clocks).
 
 - **Live Summary Strip:** Active Rooms (`X / Y`), Completed Today, Today's FCOTS, Median Turnover Today, Add-On Cases, and Cancellations.
-- **Per-Room Live Cards:** Room name, live phase badge (`Idle / Ready`, `Wheels In · Prep`, `Scope Active`, `Scope Out · Recovery`, `Turning Over`, `Day Ended`), anonymous case code, complexity tier, case context pills (`IP`/`ICU`, `Add-On`, anesthesia), ticking In-Room and Scope Elapsed clocks, block progress bar, active turnover clock (highlighted red when over goal), delay reason tag, and FCOTS status.
-- **Privacy-First Staff View Toggle:** Defaults to **Public View (Hide Attending)**. Staff can opt into **Staff View (Show Attending)** after verifying the Admin PIN.
+- **Per-Room Live Cards:** Room name, live phase badge (`Idle / Ready`, `Wheels In · Prep`, `PATIENT READY`, `Scope Active`, `Scope Out · Recovery`, `Turning Over`, `Day Ended`), anonymous case code, complexity tier, attending physician, case context pills (`IP`, `Add-On`, `Mod Sed`/`GA`), ticking In-Room and Scope Elapsed clocks, block progress bar, active turnover clock (highlighted red when over goal), delay reason tag, and FCOTS status.
+- **High-Visibility `PATIENT READY` Alert:** When a room is in prep and `Patient Ready` (1st Time-Out Done) is recorded, the room card highlights in emerald with a pulsing **`PATIENT READY`** badge and a solid-emerald **`PATIENT READY · 1st Time-Out Complete`** alert banner showing a live waiting clock and `Awaiting MD` / `MD In HH:MM`.
+- **Staff View Default:** Standalone `/live` defaults directly to **Staff View** (attending physician & `MD In` visible without a Public View toggle or PIN). When embedded inside `/report-card` TV Playlist Auto-Rotation, it passes `?hidePhysicians=1` so physician data never appears on the TV display.
 
 ---
 
@@ -127,7 +131,7 @@ Protected by a local Admin PIN (default `1234`, toggleable). The lock screen mus
 - **CRUD Managers:**
   - **Procedure Rooms** (add, rename, reorder, activate/deactivate)
   - **Attending Physicians** (alphabetical roster; pre-seeded: `Alnijoumi`, `Cohen`, `Debiane`, `Diaz`, `Kapadia`, `Kassab`, `Peralta`, `Simoff`; admin/logger only)
-  - **Procedure Complexity Tiers** (`Robot 75m`, `EBUS 45m`, `TBBx 30m`, `Airway 15m` with hex colors)
+  - **Procedure Complexity Tiers** (`Robot 75m · GA`, `EBUS 45m · Mod Sed`, `TBBx 30m · Mod Sed`, `Airway 15m · Mod Sed` with configurable default sedation type and hex colors)
   - **Same-Day Cancellation / No-Show Reasons**
   - **Start & Turnover Delay Reasons** (with `BOTH` / `FCOTS` / `TURNOVER` category)
 - **Exports, Backup & Reset:**
@@ -142,7 +146,7 @@ Protected by a local Admin PIN (default `1234`, toggleable). The lock screen mus
 - **Cancellations & Database Reset Tabs:** Manage historical cancellations and access database wipe/factory reset controls.
 
 ### 4c. Print-Ready Executive PDF Report (`/settings/report`)
-- Clean `@media print` executive report with 1-click **Print / Save as PDF**, selectable date ranges (`Last Week`, `Rolling 4 Weeks`, `Last 90 Days`, `Year to Date`, `Custom`), Core KPIs vs. Targets, Procedure Mix & Room Activity, Case Context Breakdown (`OP`/`IP`/`ICU`, `Add-On`, `Mod Sed`/`MAC`/`GA`), Top Delay Drivers, Cancellations, Clinical Safety & Complication Rates, and an optional toggleable **Admin-Only Physician Summary** section.
+- Clean `@media print` executive report with 1-click **Print / Save as PDF**, selectable date ranges (`Last Week`, `Rolling 4 Weeks`, `Last 90 Days`, `Year to Date`, `Custom`), Core KPIs vs. Targets, Procedure Mix & Room Activity, Case Context Breakdown (`OP`/`IP`, `Add-On`, `Mod Sed`/`GA`), Top Delay Drivers, Cancellations, Clinical Safety & Complication Rates, and an optional toggleable **Admin-Only Physician Summary** section.
 
 ---
 
@@ -159,14 +163,15 @@ model Room {
 }
 
 model ComplexityTier {
-  id                  String              @id @default(cuid())
-  name                String
-  defaultBlockMinutes Int
-  colorHex            String
-  isActive            Boolean             @default(true)
-  sortOrder           Int                 @default(0)
-  cases               ProcedureCase[]
-  cancellations       CancellationEvent[]
+  id                    String              @id @default(cuid())
+  name                  String
+  defaultBlockMinutes   Int
+  defaultAnesthesiaType String              @default("MOD_SED") // "MOD_SED" | "GA"
+  colorHex              String
+  isActive              Boolean             @default(true)
+  sortOrder             Int                 @default(0)
+  cases                 ProcedureCase[]
+  cancellations         CancellationEvent[]
 }
 
 model CancellationReason {
@@ -205,9 +210,9 @@ model ProcedureCase {
   physicianId                  String?
   physician                    Physician?     @relation(fields: [physicianId], references: [id])
   // Case context pills (zero patient PHI)
-  patientClass                 String         @default("OUTPATIENT") // "OUTPATIENT" | "INPATIENT" | "ICU"
+  patientClass                 String         @default("OUTPATIENT") // "OUTPATIENT" | "INPATIENT"
   isAddOn                      Boolean        @default(false)
-  anesthesiaType               String         @default("MOD_SED")    // "MOD_SED" | "MAC" | "GA"
+  anesthesiaType               String         @default("MOD_SED")    // "MOD_SED" | "GA"
   // Delay reason tagging for late FCOTS or long turnovers
   delayReasonId                String?
   delayReason                  DelayReason?   @relation(fields: [delayReasonId], references: [id])
@@ -215,6 +220,8 @@ model ProcedureCase {
   scheduledStartOverride       String?        // Optional HH:mm override for FCOTS
   scheduledBlockMinutes        Int
   wheelsInAt                   DateTime
+  patientReadyAt               DateTime?      // 1st Time-Out Done
+  physicianInRoomAt            DateTime?      // Attending arrival
   scopeInAt                    DateTime?
   scopeOutAt                   DateTime?
   wheelsOutAt                  DateTime?
