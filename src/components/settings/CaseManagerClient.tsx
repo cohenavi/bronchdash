@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   ClipboardList,
   Edit3,
+  FileText,
   Monitor,
   Plus,
   ShieldAlert,
@@ -20,6 +21,7 @@ import {
   CancellationReasonDto,
   ComplexityTierDto,
   countFlaggedComplications,
+  DelayReasonDto,
   formatTimeClock,
   PhysicianDto,
   ProcedureCaseDto,
@@ -46,6 +48,7 @@ interface AdminCasesResponse {
   complexityTiers?: ComplexityTierDto[];
   cancellationReasons?: CancellationReasonDto[];
   physicians?: PhysicianDto[];
+  delayReasons?: DelayReasonDto[];
   physicianSummary?: PhysicianSummaryRow[];
   counts?: {
     totalCases: number;
@@ -219,6 +222,7 @@ export function CaseManagerClient() {
   const tiers = data.complexityTiers ?? [];
   const reasons = data.cancellationReasons ?? [];
   const physicians = data.physicians ?? [];
+  const delayReasons = data.delayReasons ?? [];
   const physicianSummary = data.physicianSummary ?? [];
   const totalCases = data.counts?.totalCases ?? 0;
   const totalCancellations = data.counts?.totalCancellations ?? 0;
@@ -251,6 +255,14 @@ export function CaseManagerClient() {
           </div>
 
           <div className="flex items-center gap-2.5">
+            <Link
+              id="link-executive-pdf-report"
+              href="/settings/report"
+              className="px-3.5 py-2 rounded-xl bg-teal-700 hover:bg-teal-600 border border-teal-500/40 text-sm font-bold text-white flex items-center gap-1.5"
+            >
+              <FileText className="w-4 h-4" />
+              Executive PDF Report
+            </Link>
             <Link
               href="/logger"
               className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sm font-semibold text-slate-200 flex items-center gap-1.5"
@@ -996,6 +1008,7 @@ export function CaseManagerClient() {
           rooms={rooms}
           tiers={tiers}
           physicians={physicians}
+          delayReasons={delayReasons}
           defaultDate={getLocalTodayStr()}
           onClose={() =>
             setEditorState({ open: false, mode: "create", target: null })

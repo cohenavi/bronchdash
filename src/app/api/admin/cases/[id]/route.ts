@@ -49,6 +49,14 @@ export async function PATCH(
       return NextResponse.json({ error: "Physician not found" }, { status: 404 });
     }
   }
+  if (body.delayReasonId) {
+    const delayReason = await prisma.delayReason.findUnique({
+      where: { id: body.delayReasonId },
+    });
+    if (!delayReason) {
+      return NextResponse.json({ error: "Delay reason not found" }, { status: 404 });
+    }
+  }
 
   const finalWheelsIn = body.wheelsInAt ? new Date(body.wheelsInAt) : existing.wheelsInAt;
   const finalScopeIn =
@@ -110,6 +118,13 @@ export async function PATCH(
       complexityTierId: body.complexityTierId ?? existing.complexityTierId,
       physicianId:
         body.physicianId !== undefined ? body.physicianId : existing.physicianId,
+      patientClass: body.patientClass ?? existing.patientClass,
+      isAddOn: body.isAddOn ?? existing.isAddOn,
+      anesthesiaType: body.anesthesiaType ?? existing.anesthesiaType,
+      delayReasonId:
+        body.delayReasonId !== undefined
+          ? body.delayReasonId
+          : existing.delayReasonId,
       scheduledBlockMinutes:
         body.scheduledBlockMinutes ?? existing.scheduledBlockMinutes,
       scheduledStartOverride:
@@ -146,7 +161,7 @@ export async function PATCH(
 
   const hydrated = await prisma.procedureCase.findUniqueOrThrow({
     where: { id },
-    include: { room: true, complexityTier: true, physician: true },
+    include: { room: true, complexityTier: true, physician: true, delayReason: true },
   });
 
   return NextResponse.json(hydrated);

@@ -86,6 +86,26 @@ export async function PATCH(
     }
     updateData.physicianId = body.physicianId;
   }
+  if (body.patientClass !== undefined) {
+    updateData.patientClass = body.patientClass;
+  }
+  if (body.isAddOn !== undefined) {
+    updateData.isAddOn = body.isAddOn;
+  }
+  if (body.anesthesiaType !== undefined) {
+    updateData.anesthesiaType = body.anesthesiaType;
+  }
+  if (body.delayReasonId !== undefined) {
+    if (body.delayReasonId !== null) {
+      const delayReason = await prisma.delayReason.findUnique({
+        where: { id: body.delayReasonId },
+      });
+      if (!delayReason) {
+        return NextResponse.json({ error: "Delay reason not found" }, { status: 404 });
+      }
+    }
+    updateData.delayReasonId = body.delayReasonId;
+  }
   if (body.scheduledBlockMinutes !== undefined) {
     updateData.scheduledBlockMinutes = body.scheduledBlockMinutes;
   }
@@ -214,7 +234,7 @@ export async function PATCH(
 
   const updated = await prisma.procedureCase.findUniqueOrThrow({
     where: { id },
-    include: { room: true, complexityTier: true, physician: true },
+    include: { room: true, complexityTier: true, physician: true, delayReason: true },
   });
 
   return NextResponse.json(updated);

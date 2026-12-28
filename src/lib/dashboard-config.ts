@@ -7,7 +7,8 @@ export type DashboardWidgetId =
   | "cancellations"
   | "complications"
   | "roomThroughput"
-  | "weeklyScorecard";
+  | "weeklyScorecard"
+  | "delayDrivers";
 
 export type KpiChartStyle = "bar" | "line" | "area" | "none";
 export type MixDisplayStyle = "stacked" | "donut" | "bars";
@@ -15,6 +16,13 @@ export type DashboardTheme = "light" | "dark" | "high_contrast";
 export type DashboardTimeframe = "last_week" | "four_week";
 export type DashboardRow = "top" | "bottom";
 export type WidgetSize = "compact" | "standard" | "wide";
+export type PlaylistSlideId = "report_card" | "live_board";
+
+export interface DashboardPlaylistConfig {
+  enabled: boolean;
+  intervalSeconds: 30 | 45 | 60 | 90;
+  slides: PlaylistSlideId[];
+}
 
 export interface DashboardWidgetConfig {
   id: DashboardWidgetId;
@@ -33,6 +41,7 @@ export interface DashboardConfig {
   showDeltas: boolean;
   kioskMode: boolean;
   refreshSeconds: 0 | 15 | 30 | 60;
+  playlist: DashboardPlaylistConfig;
   widgets: DashboardWidgetConfig[];
 }
 
@@ -106,6 +115,12 @@ export const DASHBOARD_WIDGET_CATALOG: WidgetCatalogEntry[] = [
     description: "Side-by-side weekly table of all key operational metrics",
     defaultRow: "bottom",
   },
+  {
+    id: "delayDrivers",
+    title: "Top Delay Drivers",
+    description: "Root causes behind late first-case starts and long room turnovers",
+    defaultRow: "bottom",
+  },
 ];
 
 export const DEFAULT_DASHBOARD_CONFIG: DashboardConfig = {
@@ -115,6 +130,11 @@ export const DEFAULT_DASHBOARD_CONFIG: DashboardConfig = {
   showDeltas: true,
   kioskMode: false,
   refreshSeconds: 15,
+  playlist: {
+    enabled: false,
+    intervalSeconds: 45,
+    slides: ["report_card", "live_board"],
+  },
   widgets: [
     { id: "fcots", visible: true, row: "top", order: 0, size: "standard", chartStyle: "bar" },
     { id: "turnover", visible: true, row: "top", order: 1, size: "standard", chartStyle: "bar" },
@@ -125,6 +145,7 @@ export const DEFAULT_DASHBOARD_CONFIG: DashboardConfig = {
     { id: "complications", visible: true, row: "bottom", order: 2, size: "wide" },
     { id: "roomThroughput", visible: false, row: "bottom", order: 3, size: "standard" },
     { id: "weeklyScorecard", visible: false, row: "bottom", order: 4, size: "wide" },
+    { id: "delayDrivers", visible: false, row: "bottom", order: 5, size: "standard" },
   ],
 };
 
@@ -132,6 +153,10 @@ export function parseDashboardConfig(json: string | null | undefined): Dashboard
   if (!json) {
     return {
       ...DEFAULT_DASHBOARD_CONFIG,
+      playlist: {
+        ...DEFAULT_DASHBOARD_CONFIG.playlist,
+        slides: [...DEFAULT_DASHBOARD_CONFIG.playlist.slides],
+      },
       widgets: DEFAULT_DASHBOARD_CONFIG.widgets.map((w) => ({ ...w })),
     };
   }
@@ -199,6 +224,30 @@ export function parseDashboardConfig(json: string | null | undefined): Dashboard
         ? parsed.refreshSeconds
         : DEFAULT_DASHBOARD_CONFIG.refreshSeconds;
 
+    const rawPlaylist = parsed.playlist;
+    const validSlides = Array.isArray(rawPlaylist?.slides)
+      ? rawPlaylist.slides.filter(
+          (s): s is PlaylistSlideId => s === "report_card" || s === "live_board"
+        )
+      : [];
+    const playlist: DashboardPlaylistConfig = {
+      enabled:
+        typeof rawPlaylist?.enabled === "boolean"
+          ? rawPlaylist.enabled
+          : DEFAULT_DASHBOARD_CONFIG.playlist.enabled,
+      intervalSeconds:
+        rawPlaylist?.intervalSeconds === 30 ||
+        rawPlaylist?.intervalSeconds === 45 ||
+        rawPlaylist?.intervalSeconds === 60 ||
+        rawPlaylist?.intervalSeconds === 90
+          ? rawPlaylist.intervalSeconds
+          : DEFAULT_DASHBOARD_CONFIG.playlist.intervalSeconds,
+      slides:
+        validSlides.length > 0
+          ? Array.from(new Set(validSlides))
+          : [...DEFAULT_DASHBOARD_CONFIG.playlist.slides],
+    };
+
     return {
       theme,
       primaryTimeframe,
@@ -215,11 +264,16 @@ export function parseDashboardConfig(json: string | null | undefined): Dashboard
           ? parsed.kioskMode
           : DEFAULT_DASHBOARD_CONFIG.kioskMode,
       refreshSeconds,
+      playlist,
       widgets: mergedWidgets,
     };
   } catch {
     return {
       ...DEFAULT_DASHBOARD_CONFIG,
+      playlist: {
+        ...DEFAULT_DASHBOARD_CONFIG.playlist,
+        slides: [...DEFAULT_DASHBOARD_CONFIG.playlist.slides],
+      },
       widgets: DEFAULT_DASHBOARD_CONFIG.widgets.map((w) => ({ ...w })),
     };
   }

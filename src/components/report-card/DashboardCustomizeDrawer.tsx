@@ -528,6 +528,104 @@ export function DashboardCustomizeDrawer({
             </div>
           </section>
 
+          {/* TV Playlist / Auto-Rotation Mode */}
+          <section className="space-y-2.5 pt-4 border-t border-slate-200">
+            <div className="flex items-center justify-between">
+              <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
+                TV Playlist Auto-Rotation
+              </h3>
+              <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-800 cursor-pointer">
+                <input
+                  id="chk-tv-playlist-enabled"
+                  type="checkbox"
+                  checked={config.playlist.enabled}
+                  onChange={(e) =>
+                    onChangeDraft({
+                      ...config,
+                      playlist: {
+                        ...config.playlist,
+                        enabled: e.target.checked,
+                        slides:
+                          config.playlist.slides.length >= 2
+                            ? config.playlist.slides
+                            : ["report_card", "live_board"],
+                      },
+                    })
+                  }
+                  className="w-4 h-4 accent-teal-700"
+                />
+                Enable Auto-Rotation
+              </label>
+            </div>
+            <p className="text-[11px] text-slate-500">
+              Automatically cycle the wallboard between the Weekly Quality Report Card and Today&apos;s Live Suite Status (zero physician info on TV).
+            </p>
+            {config.playlist.enabled && (
+              <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-slate-700">
+                    Rotate Every
+                  </span>
+                  <div className="flex gap-1.5">
+                    {([30, 45, 60, 90] as const).map((sec) => (
+                      <button
+                        key={sec}
+                        id={`btn-playlist-interval-${sec}`}
+                        type="button"
+                        onClick={() =>
+                          onChangeDraft({
+                            ...config,
+                            playlist: { ...config.playlist, intervalSeconds: sec },
+                          })
+                        }
+                        className={`h-8 px-2.5 rounded-lg border text-xs font-bold ${
+                          config.playlist.intervalSeconds === sec
+                            ? "bg-slate-900 border-slate-900 text-white"
+                            : "bg-white border-slate-200 text-slate-700"
+                        }`}
+                      >
+                        {sec}s
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {(
+                    [
+                      { id: "report_card", label: "Slide 1: Weekly Report Card" },
+                      { id: "live_board", label: "Slide 2: Today's Live Rooms" },
+                    ] as const
+                  ).map((slide) => {
+                    const checked = config.playlist.slides.includes(slide.id);
+                    return (
+                      <label
+                        key={slide.id}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-xs font-semibold text-slate-700 cursor-pointer"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) => {
+                            const nextSlides = e.target.checked
+                              ? Array.from(new Set([...config.playlist.slides, slide.id]))
+                              : config.playlist.slides.filter((s) => s !== slide.id);
+                            if (nextSlides.length === 0) return;
+                            onChangeDraft({
+                              ...config,
+                              playlist: { ...config.playlist, slides: nextSlides },
+                            });
+                          }}
+                          className="w-3.5 h-3.5 accent-teal-700"
+                        />
+                        {slide.label}
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </section>
+
           {/* Top Row Active Widgets */}
           <section className="space-y-2.5 pt-4 border-t border-slate-200">
             <div className="flex items-center justify-between">

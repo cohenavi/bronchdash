@@ -39,6 +39,7 @@ export async function GET(request: Request) {
           operationalDate: { gte: earliestDate, lte: latestDate },
           status: "COMPLETED",
         },
+        include: { delayReason: true },
         orderBy: [{ wheelsInAt: "asc" }],
       }),
       prisma.cancellationEvent.findMany({
@@ -50,7 +51,10 @@ export async function GET(request: Request) {
     ]);
 
   const payload = buildReportCard(
-    cases,
+    cases.map((c) => ({
+      ...c,
+      delayReasonLabel: c.delayReason?.label ?? null,
+    })),
     cancellations.map((c) => ({
       id: c.id,
       operationalDate: c.operationalDate,

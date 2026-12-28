@@ -2,6 +2,7 @@ import Link from "next/link";
 import {
   Activity,
   Monitor,
+  Radio,
   Settings,
   ShieldCheck,
   Tablet,
@@ -111,77 +112,97 @@ export default async function HomePage() {
         {/* Primary Role Launchpad */}
         <section
           aria-label="Primary workspaces"
-          className="grid grid-cols-1 md:grid-cols-3 gap-6 mt-6"
+          className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5 mt-6"
         >
           <Link
             id="launch-logger"
             href="/logger"
-            className="group flex flex-col justify-between rounded-3xl bg-slate-900 text-white p-7 shadow-md hover:bg-slate-800 transition-all border border-slate-800 min-h-[260px]"
+            className="group flex flex-col justify-between rounded-3xl bg-slate-900 text-white p-6 shadow-md hover:bg-slate-800 transition-all border border-slate-800 min-h-[250px]"
           >
             <div>
-              <div className="w-13 h-13 rounded-2xl bg-teal-500/20 border border-teal-400/30 flex items-center justify-center mb-5">
-                <Tablet className="w-7 h-7 text-teal-300" />
+              <div className="w-12 h-12 rounded-2xl bg-teal-500/20 border border-teal-400/30 flex items-center justify-center mb-4">
+                <Tablet className="w-6 h-6 text-teal-300" />
               </div>
-              <h2 className="text-2xl font-bold tracking-tight">
+              <h2 className="text-xl font-bold tracking-tight">
                 Live Room Logger
               </h2>
-              <p className="mt-2.5 text-slate-300 text-sm leading-relaxed">
-                Gloved-hand tablet interface for on-the-fly case milestones,
-                live block &amp; turnover timers, Nashville bleeding grades, and
-                1-tap cancellations.
+              <p className="mt-2 text-slate-300 text-sm leading-relaxed">
+                Gloved-hand tablet interface with room lock, offline tap queue,
+                case context pills, delay tags, and live timers.
               </p>
             </div>
-            <div className="mt-6 flex items-center justify-between pt-4 border-t border-slate-700/80 text-teal-300 font-semibold">
+            <div className="mt-5 flex items-center justify-between pt-3.5 border-t border-slate-700/80 text-teal-300 font-semibold text-sm">
               <span>Open Tablet View</span>
-              <ArrowRight className="w-5 h-5 group-hover:translate-x-1 transition-transform" />
+              <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
+            </div>
+          </Link>
+
+          <Link
+            id="launch-live-board"
+            href="/live"
+            className="group flex flex-col justify-between rounded-3xl bg-white text-slate-900 p-6 shadow-sm hover:shadow-md transition-all border border-slate-200/90 hover:border-emerald-300 min-h-[250px]"
+          >
+            <div>
+              <div className="w-12 h-12 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-center mb-4">
+                <Radio className="w-6 h-6 text-emerald-700" />
+              </div>
+              <h2 className="text-xl font-bold tracking-tight">
+                Today&apos;s Live Board
+              </h2>
+              <p className="mt-2 text-slate-600 text-sm leading-relaxed">
+                Real-time charge nurse &amp; pre-op wallboard showing each
+                room&apos;s live phase, elapsed timers, and turnovers.
+              </p>
+            </div>
+            <div className="mt-5 flex items-center justify-between pt-3.5 border-t border-slate-200 text-emerald-700 font-semibold text-sm">
+              <span>Open Live Status</span>
+              <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
             </div>
           </Link>
 
           <Link
             id="launch-report-card"
             href="/report-card"
-            className="group flex flex-col justify-between rounded-3xl bg-white text-slate-900 p-7 shadow-sm hover:shadow-md transition-all border border-slate-200/90 hover:border-sky-300 min-h-[260px]"
+            className="group flex flex-col justify-between rounded-3xl bg-white text-slate-900 p-6 shadow-sm hover:shadow-md transition-all border border-slate-200/90 hover:border-sky-300 min-h-[250px]"
           >
             <div>
-              <div className="w-13 h-13 rounded-2xl bg-sky-50 border border-sky-200 flex items-center justify-center mb-5">
-                <Monitor className="w-7 h-7 text-sky-700" />
+              <div className="w-12 h-12 rounded-2xl bg-sky-50 border border-sky-200 flex items-center justify-center mb-4">
+                <Monitor className="w-6 h-6 text-sky-700" />
               </div>
-              <h2 className="text-2xl font-bold tracking-tight">
+              <h2 className="text-xl font-bold tracking-tight">
                 TV Report Card
               </h2>
-              <p className="mt-2.5 text-slate-600 text-sm leading-relaxed">
-                Zero-scroll 1080p wallboard displaying Last Week KPIs vs. goals,
-                rolling 4-week monthly trends, procedure mix, cancellations, and
-                safety rates.
+              <p className="mt-2 text-slate-600 text-sm leading-relaxed">
+                Customizable 1080p wallboard with weekly KPIs, 4-week trends,
+                delay drivers, safety rates, and TV auto-rotation.
               </p>
             </div>
-            <div className="mt-6 flex items-center justify-between pt-4 border-t border-slate-200 text-sky-700 font-semibold">
+            <div className="mt-5 flex items-center justify-between pt-3.5 border-t border-slate-200 text-sky-700 font-semibold text-sm">
               <span>Open Wallboard</span>
-              <ArrowRight className="w-5 h-5 group-hover:translate-x-1 transition-transform" />
+              <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
             </div>
           </Link>
 
           <Link
             id="launch-settings"
             href="/settings"
-            className="group flex flex-col justify-between rounded-3xl bg-white text-slate-900 p-7 shadow-sm hover:shadow-md transition-all border border-slate-200/90 hover:border-slate-400 min-h-[260px]"
+            className="group flex flex-col justify-between rounded-3xl bg-white text-slate-900 p-6 shadow-sm hover:shadow-md transition-all border border-slate-200/90 hover:border-slate-400 min-h-[250px]"
           >
             <div>
-              <div className="w-13 h-13 rounded-2xl bg-slate-100 border border-slate-200 flex items-center justify-center mb-5">
-                <Settings className="w-7 h-7 text-slate-700" />
+              <div className="w-12 h-12 rounded-2xl bg-slate-100 border border-slate-200 flex items-center justify-center mb-4">
+                <Settings className="w-6 h-6 text-slate-700" />
               </div>
-              <h2 className="text-2xl font-bold tracking-tight">
+              <h2 className="text-xl font-bold tracking-tight">
                 Admin Settings
               </h2>
-              <p className="mt-2.5 text-slate-600 text-sm leading-relaxed">
-                PIN-protected customization for suite rooms, operational hours,
-                KPI alert thresholds, complexity tiers, cancellation reasons,
-                and CSV exports.
+              <p className="mt-2 text-slate-600 text-sm leading-relaxed">
+                PIN-protected suite setup, physician monitoring, executive PDF
+                reports, CSV exports, and SQLite backup &amp; restore.
               </p>
             </div>
-            <div className="mt-6 flex items-center justify-between pt-4 border-t border-slate-200 text-slate-800 font-semibold">
+            <div className="mt-5 flex items-center justify-between pt-3.5 border-t border-slate-200 text-slate-800 font-semibold text-sm">
               <span>Configure Suite</span>
-              <ArrowRight className="w-5 h-5 group-hover:translate-x-1 transition-transform" />
+              <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
             </div>
           </Link>
         </section>

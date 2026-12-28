@@ -19,6 +19,10 @@ export async function POST(request: Request) {
     roomId,
     complexityTierId,
     physicianId,
+    patientClass,
+    isAddOn,
+    anesthesiaType,
+    delayReasonId,
     scheduledBlockMinutes,
     scheduledStartOverride,
     operationalDate: dateInput,
@@ -43,6 +47,15 @@ export async function POST(request: Request) {
     });
     if (!physician) {
       return NextResponse.json({ error: "Physician not found" }, { status: 404 });
+    }
+  }
+
+  if (delayReasonId) {
+    const delayReason = await prisma.delayReason.findUnique({
+      where: { id: delayReasonId },
+    });
+    if (!delayReason) {
+      return NextResponse.json({ error: "Delay reason not found" }, { status: 404 });
     }
   }
 
@@ -97,6 +110,10 @@ export async function POST(request: Request) {
       roomId,
       complexityTierId,
       physicianId: physicianId ?? null,
+      patientClass: patientClass ?? "OUTPATIENT",
+      isAddOn: isAddOn ?? false,
+      anesthesiaType: anesthesiaType ?? "MOD_SED",
+      delayReasonId: delayReasonId ?? null,
       isFirstCaseOfDay,
       scheduledStartOverride: isFirstCaseOfDay ? (scheduledStartOverride ?? null) : null,
       scheduledBlockMinutes: scheduledBlockMinutes ?? tier.defaultBlockMinutes,
@@ -104,7 +121,7 @@ export async function POST(request: Request) {
       turnoverMinutes,
       status: "IN_ROOM",
     },
-    include: { room: true, complexityTier: true, physician: true },
+    include: { room: true, complexityTier: true, physician: true, delayReason: true },
   });
 
   return NextResponse.json(created, { status: 201 });

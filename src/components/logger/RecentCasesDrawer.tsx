@@ -130,6 +130,28 @@ export function RecentCasesDrawer({
                             <span className="text-xs font-semibold px-2 py-0.5 rounded-md bg-slate-100 text-slate-700">
                               {c.complexityTier.name} ({c.scheduledBlockMinutes}m)
                             </span>
+                            {c.patientClass && c.patientClass !== "OUTPATIENT" && (
+                              <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-indigo-50 border border-indigo-200 text-indigo-900">
+                                {c.patientClass === "INPATIENT" ? "IP" : "ICU"}
+                              </span>
+                            )}
+                            {c.isAddOn && (
+                              <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-amber-50 border border-amber-300 text-amber-900">
+                                Add-On
+                              </span>
+                            )}
+                            {c.anesthesiaType && (
+                              <span className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-slate-100 text-slate-600">
+                                {c.anesthesiaType === "MOD_SED"
+                                  ? "Mod Sed"
+                                  : c.anesthesiaType}
+                              </span>
+                            )}
+                            {c.delayReason && (
+                              <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-rose-50 border border-rose-200 text-rose-800">
+                                Delay: {c.delayReason.label}
+                              </span>
+                            )}
                           </div>
                           <div className="text-xs text-slate-500 mt-1 tabular-nums flex flex-wrap gap-x-3">
                             <span>WI {formatTimeClock(c.wheelsInAt)}</span>

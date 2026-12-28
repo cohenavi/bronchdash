@@ -17,7 +17,7 @@ export async function GET() {
   await ensureSuiteBootstrap();
   const { authorized, pinEnabled } = await isAdminAuthorized();
 
-  const [settings, rooms, complexityTiers, cancellationReasons, physicians] =
+  const [settings, rooms, complexityTiers, cancellationReasons, physicians, delayReasons] =
     await Promise.all([
       prisma.suiteSettings.findUniqueOrThrow({ where: { id: 1 } }),
       prisma.room.findMany({ orderBy: [{ sortOrder: "asc" }, { name: "asc" }] }),
@@ -29,6 +29,9 @@ export async function GET() {
       }),
       prisma.physician.findMany({
         orderBy: [{ name: "asc" }],
+      }),
+      prisma.delayReason.findMany({
+        orderBy: [{ sortOrder: "asc" }, { label: "asc" }],
       }),
     ]);
 
@@ -53,6 +56,7 @@ export async function GET() {
       complexityTiers,
       cancellationReasons,
       physicians,
+      delayReasons,
     },
     { headers: { "Cache-Control": "no-store" } }
   );

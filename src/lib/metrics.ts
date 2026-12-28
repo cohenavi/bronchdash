@@ -25,6 +25,11 @@ export interface CaseMetricInput {
   wheelsOutAt: Date | null;
   turnoverMinutes?: number | null;
   status: string;
+  patientClass?: string;
+  isAddOn?: boolean;
+  anesthesiaType?: string;
+  delayReasonId?: string | null;
+  delayReasonLabel?: string | null;
   complicationPneumothorax: boolean;
   bleedingNashvilleGrade: number | null;
   sedationUnplannedIntubation: boolean;
@@ -78,6 +83,32 @@ export interface CancellationReasonRank {
   sharePercent: number;
 }
 
+export interface DelayDriverRank {
+  reasonId: string;
+  label: string;
+  count: number;
+  fcotsCount: number;
+  turnoverCount: number;
+  sharePercent: number;
+}
+
+export interface CaseContextSummary {
+  outpatientCount: number;
+  outpatientPercent: number;
+  inpatientCount: number;
+  inpatientPercent: number;
+  icuCount: number;
+  icuPercent: number;
+  addOnCount: number;
+  addOnPercent: number;
+  modSedCount: number;
+  modSedPercent: number;
+  macCount: number;
+  macPercent: number;
+  gaCount: number;
+  gaPercent: number;
+}
+
 export interface WindowMetrics {
   startDate: string;
   endDate: string;
@@ -116,6 +147,14 @@ export interface WindowMetrics {
   volumeAndMix: {
     totalCases: number;
     byTier: ProcedureMixItem[];
+  };
+  caseContext: CaseContextSummary;
+  delayDrivers: {
+    totalTagged: number;
+    fcotsDelayedTagged: number;
+    turnoverDelayedTagged: number;
+    topReasons: DelayDriverRank[];
+    allReasons: DelayDriverRank[];
   };
   cancellations: {
     count: number;
@@ -420,6 +459,90 @@ export function computeWindowMetrics(
     }
   }
 
+  // 5b. Case Context Breakdown (OP/IP/ICU, Add-On, Anesthesia)
+  let outpatientCount = 0;
+  let inpatientCount = 0;
+  let icuCount = 0;
+  let addOnCount = 0;
+  let modSedCount = 0;
+  let macCount = 0;
+  let gaCount = 0;
+
+  for (const c of completedCases) {
+    const pClass = c.patientClass ?? "OUTPATIENT";
+    if (pClass === "INPATIENT") inpatientCount++;
+    else if (pClass === "ICU") icuCount++;
+    else outpatientCount++;
+
+    if (c.isAddOn) addOnCount++;
+
+    const anes = c.anesthesiaType ?? "MOD_SED";
+    if (anes === "MAC") macCount++;
+    else if (anes === "GA") gaCount++;
+    else modSedCount++;
+  }
+
+  const pct0 = (n: number) => (totalCompleted > 0 ? round1((n / totalCompleted) * 100) : 0);
+  const caseContext: CaseContextSummary = {
+    outpatientCount,
+    outpatientPercent: pct0(outpatientCount),
+    inpatientCount,
+    inpatientPercent: pct0(inpatientCount),
+    icuCount,
+    icuPercent: pct0(icuCount),
+    addOnCount,
+    addOnPercent: pct0(addOnCount),
+    modSedCount,
+    modSedPercent: pct0(modSedCount),
+    macCount,
+    macPercent: pct0(macCount),
+    gaCount,
+    gaPercent: pct0(gaCount),
+  };
+
+  // 5c. Top Delay Drivers (late FCOTS & long turnovers)
+  const delayMap = new Map<
+    string,
+    { reasonId: string; label: string; count: number; fcotsCount: number; turnoverCount: number }
+  >();
+  let totalDelayTagged = 0;
+  let fcotsDelayedTagged = 0;
+  let turnoverDelayedTagged = 0;
+
+  for (const c of completedCases) {
+    if (!c.delayReasonId) continue;
+    totalDelayTagged++;
+    if (c.isFirstCaseOfDay) fcotsDelayedTagged++;
+    else turnoverDelayedTagged++;
+
+    const label = c.delayReasonLabel || "Other Delay";
+    const existing = delayMap.get(c.delayReasonId);
+    if (existing) {
+      existing.count++;
+      if (c.isFirstCaseOfDay) existing.fcotsCount++;
+      else existing.turnoverCount++;
+    } else {
+      delayMap.set(c.delayReasonId, {
+        reasonId: c.delayReasonId,
+        label,
+        count: 1,
+        fcotsCount: c.isFirstCaseOfDay ? 1 : 0,
+        turnoverCount: c.isFirstCaseOfDay ? 0 : 1,
+      });
+    }
+  }
+
+  const allDelayReasons: DelayDriverRank[] = Array.from(delayMap.values())
+    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label))
+    .map((d) => ({
+      reasonId: d.reasonId,
+      label: d.label,
+      count: d.count,
+      fcotsCount: d.fcotsCount,
+      turnoverCount: d.turnoverCount,
+      sharePercent: totalDelayTagged > 0 ? round1((d.count / totalDelayTagged) * 100) : 0,
+    }));
+
   // 6. Same-Day Cancellations & No-Shows
   const cancelCount = windowCancellations.length;
   const cancelDenominator = totalCompleted + cancelCount;
@@ -531,6 +654,14 @@ export function computeWindowMetrics(
     volumeAndMix: {
       totalCases: totalCompleted,
       byTier,
+    },
+    caseContext,
+    delayDrivers: {
+      totalTagged: totalDelayTagged,
+      fcotsDelayedTagged,
+      turnoverDelayedTagged,
+      topReasons: allDelayReasons.slice(0, 5),
+      allReasons: allDelayReasons,
     },
     cancellations: {
       count: cancelCount,

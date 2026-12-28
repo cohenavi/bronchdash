@@ -43,6 +43,15 @@ model Physician {
   cases     ProcedureCase[]
 }
 
+model DelayReason {
+  id        String          @id @default(cuid())
+  label     String
+  category  String          @default("BOTH") // "BOTH" | "FCOTS" | "TURNOVER"
+  isActive  Boolean         @default(true)
+  sortOrder Int             @default(0)
+  cases     ProcedureCase[]
+}
+
 model ProcedureCase {
   id                           String         @id @default(cuid())
   caseCode                     String         // Anonymous daily token e.g. "RM1-001"
@@ -53,6 +62,13 @@ model ProcedureCase {
   complexityTier               ComplexityTier @relation(fields: [complexityTierId], references: [id])
   physicianId                  String?
   physician                    Physician?     @relation(fields: [physicianId], references: [id])
+  // Case context pills (zero patient PHI)
+  patientClass                 String         @default("OUTPATIENT") // "OUTPATIENT" | "INPATIENT" | "ICU"
+  isAddOn                      Boolean        @default(false)
+  anesthesiaType               String         @default("MOD_SED") // "MOD_SED" | "MAC" | "GA"
+  // Delay reason tagging for late FCOTS or long turnovers
+  delayReasonId                String?
+  delayReason                  DelayReason?   @relation(fields: [delayReasonId], references: [id])
   isFirstCaseOfDay             Boolean        @default(false)
   scheduledStartOverride       String?        // Optional HH:mm override for FCOTS
   scheduledBlockMinutes        Int
@@ -73,6 +89,7 @@ model ProcedureCase {
   @@index([operationalDate])
   @@index([roomId, operationalDate])
   @@index([physicianId])
+  @@index([delayReasonId])
 }
 
 model CancellationEvent {

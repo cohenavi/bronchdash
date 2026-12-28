@@ -70,12 +70,13 @@ export async function GET(request: Request) {
     complexityTiers,
     cancellationReasons,
     physicians,
+    delayReasons,
     totalCases,
     totalCancellations,
   ] = await Promise.all([
     prisma.procedureCase.findMany({
       where: caseWhere,
-      include: { room: true, complexityTier: true, physician: true },
+      include: { room: true, complexityTier: true, physician: true, delayReason: true },
       orderBy: [{ operationalDate: "desc" }, { wheelsInAt: "desc" }],
       take: 500,
     }),
@@ -94,6 +95,9 @@ export async function GET(request: Request) {
     }),
     prisma.physician.findMany({
       orderBy: [{ name: "asc" }],
+    }),
+    prisma.delayReason.findMany({
+      orderBy: [{ sortOrder: "asc" }, { label: "asc" }],
     }),
     prisma.procedureCase.count(),
     prisma.cancellationEvent.count(),
@@ -139,6 +143,7 @@ export async function GET(request: Request) {
       complexityTiers,
       cancellationReasons,
       physicians,
+      delayReasons,
       physicianSummary,
       counts: {
         totalCases,
@@ -174,6 +179,14 @@ export async function POST(request: Request) {
     });
     if (!physician) {
       return NextResponse.json({ error: "Physician not found" }, { status: 404 });
+    }
+  }
+  if (body.delayReasonId) {
+    const delayReason = await prisma.delayReason.findUnique({
+      where: { id: body.delayReasonId },
+    });
+    if (!delayReason) {
+      return NextResponse.json({ error: "Delay reason not found" }, { status: 404 });
     }
   }
 
@@ -216,6 +229,10 @@ export async function POST(request: Request) {
       roomId: body.roomId,
       complexityTierId: body.complexityTierId,
       physicianId: body.physicianId ?? null,
+      patientClass: body.patientClass ?? "OUTPATIENT",
+      isAddOn: body.isAddOn ?? false,
+      anesthesiaType: body.anesthesiaType ?? "MOD_SED",
+      delayReasonId: body.delayReasonId ?? null,
       isFirstCaseOfDay: false,
       scheduledStartOverride: body.scheduledStartOverride ?? null,
       scheduledBlockMinutes: body.scheduledBlockMinutes,
@@ -237,7 +254,7 @@ export async function POST(request: Request) {
 
   const hydrated = await prisma.procedureCase.findUniqueOrThrow({
     where: { id: created.id },
-    include: { room: true, complexityTier: true, physician: true },
+    include: { room: true, complexityTier: true, physician: true, delayReason: true },
   });
 
   return NextResponse.json(hydrated, { status: 201 });

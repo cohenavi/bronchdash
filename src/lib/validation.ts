@@ -9,11 +9,19 @@ export const operationalDateSchema = z
   .string()
   .regex(DATE_REGEX, "Expected YYYY-MM-DD");
 
+export const patientClassSchema = z.enum(["OUTPATIENT", "INPATIENT", "ICU"]);
+export const anesthesiaTypeSchema = z.enum(["MOD_SED", "MAC", "GA"]);
+export const delayCategorySchema = z.enum(["BOTH", "FCOTS", "TURNOVER"]);
+
 export const createCaseSchema = z
   .object({
     roomId: z.string().min(1).max(64),
     complexityTierId: z.string().min(1).max(64),
     physicianId: z.string().min(1).max(64).nullable().optional(),
+    patientClass: patientClassSchema.optional(),
+    isAddOn: z.boolean().optional(),
+    anesthesiaType: anesthesiaTypeSchema.optional(),
+    delayReasonId: z.string().min(1).max(64).nullable().optional(),
     scheduledBlockMinutes: z.number().int().min(5).max(360).optional(),
     scheduledStartOverride: hhmmSchema.nullable().optional(),
     operationalDate: operationalDateSchema.optional(),
@@ -32,10 +40,16 @@ export const updateCaseSchema = z
         "UPDATE_FLAGS",
         "ADJUST_TIMES",
         "SET_PHYSICIAN",
+        "SET_CONTEXT",
+        "SET_DELAY_REASON",
       ])
       .optional(),
     complexityTierId: z.string().min(1).max(64).optional(),
     physicianId: z.string().min(1).max(64).nullable().optional(),
+    patientClass: patientClassSchema.optional(),
+    isAddOn: z.boolean().optional(),
+    anesthesiaType: anesthesiaTypeSchema.optional(),
+    delayReasonId: z.string().min(1).max(64).nullable().optional(),
     scheduledBlockMinutes: z.number().int().min(5).max(360).optional(),
     scheduledStartOverride: hhmmSchema.nullable().optional(),
     wheelsInAt: z.string().datetime().optional(),
@@ -95,6 +109,24 @@ export const createPhysicianSchema = z
 export const updatePhysicianSchema = z
   .object({
     name: z.string().trim().min(1).max(60).optional(),
+    isActive: z.boolean().optional(),
+    sortOrder: z.number().int().min(0).max(999).optional(),
+  })
+  .strict();
+
+export const createDelayReasonSchema = z
+  .object({
+    label: z.string().trim().min(1).max(60),
+    category: delayCategorySchema.optional(),
+    isActive: z.boolean().optional(),
+    sortOrder: z.number().int().min(0).max(999).optional(),
+  })
+  .strict();
+
+export const updateDelayReasonSchema = z
+  .object({
+    label: z.string().trim().min(1).max(60).optional(),
+    category: delayCategorySchema.optional(),
     isActive: z.boolean().optional(),
     sortOrder: z.number().int().min(0).max(999).optional(),
   })
@@ -172,6 +204,7 @@ export const dashboardWidgetConfigSchema = z
       "complications",
       "roomThroughput",
       "weeklyScorecard",
+      "delayDrivers",
     ]),
     visible: z.boolean(),
     row: z.enum(["top", "bottom"]),
@@ -179,6 +212,19 @@ export const dashboardWidgetConfigSchema = z
     size: z.enum(["compact", "standard", "wide"]),
     chartStyle: z.enum(["bar", "line", "area", "none"]).optional(),
     mixStyle: z.enum(["stacked", "donut", "bars"]).optional(),
+  })
+  .strict();
+
+export const dashboardPlaylistSchema = z
+  .object({
+    enabled: z.boolean(),
+    intervalSeconds: z.union([
+      z.literal(30),
+      z.literal(45),
+      z.literal(60),
+      z.literal(90),
+    ]),
+    slides: z.array(z.enum(["report_card", "live_board"])).min(1).max(4),
   })
   .strict();
 
@@ -195,6 +241,7 @@ export const dashboardConfigSchema = z
       z.literal(30),
       z.literal(60),
     ]),
+    playlist: dashboardPlaylistSchema.optional(),
     widgets: z.array(dashboardWidgetConfigSchema).min(1).max(20),
   })
   .strict();
@@ -238,6 +285,10 @@ export const adminCreateCaseSchema = z
     roomId: z.string().min(1).max(64),
     complexityTierId: z.string().min(1).max(64),
     physicianId: z.string().min(1).max(64).nullable().optional(),
+    patientClass: patientClassSchema.optional(),
+    isAddOn: z.boolean().optional(),
+    anesthesiaType: anesthesiaTypeSchema.optional(),
+    delayReasonId: z.string().min(1).max(64).nullable().optional(),
     scheduledBlockMinutes: z.number().int().min(5).max(360),
     scheduledStartOverride: hhmmSchema.nullable().optional(),
     wheelsInAt: z.string().datetime(),
@@ -261,6 +312,10 @@ export const adminUpdateCaseSchema = z
     roomId: z.string().min(1).max(64).optional(),
     complexityTierId: z.string().min(1).max(64).optional(),
     physicianId: z.string().min(1).max(64).nullable().optional(),
+    patientClass: patientClassSchema.optional(),
+    isAddOn: z.boolean().optional(),
+    anesthesiaType: anesthesiaTypeSchema.optional(),
+    delayReasonId: z.string().min(1).max(64).nullable().optional(),
     scheduledBlockMinutes: z.number().int().min(5).max(360).optional(),
     scheduledStartOverride: hhmmSchema.nullable().optional(),
     wheelsInAt: z.string().datetime().optional(),

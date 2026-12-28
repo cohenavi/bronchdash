@@ -7,6 +7,7 @@ import {
   changePinSchema,
   createCancellationSchema,
   createCaseSchema,
+  createDelayReasonSchema,
   createPhysicianSchema,
   dashboardConfigSchema,
   updateCaseSchema,
@@ -24,8 +25,16 @@ describe("Zero-PHI strict Zod validation", () => {
     { clinicalNotes: "Right upper lobe biopsy" },
   ];
 
-  it("rejects any unexpected or patient PHI field on createCaseSchema while accepting physicianId", () => {
-    const base = { roomId: "rm1", complexityTierId: "ebus", physicianId: "phy-1" };
+  it("rejects any unexpected or patient PHI field on createCaseSchema while accepting context and delay fields", () => {
+    const base = {
+      roomId: "rm1",
+      complexityTierId: "ebus",
+      physicianId: "phy-1",
+      patientClass: "INPATIENT" as const,
+      isAddOn: true,
+      anesthesiaType: "GA" as const,
+      delayReasonId: "dr-1",
+    };
     expect(createCaseSchema.safeParse(base).success).toBe(true);
     for (const extra of forbiddenPhiFields) {
       expect(createCaseSchema.safeParse({ ...base, ...extra }).success).toBe(false);
@@ -33,7 +42,13 @@ describe("Zero-PHI strict Zod validation", () => {
   });
 
   it("rejects any unexpected or patient PHI field on updateCaseSchema", () => {
-    const base = { action: "WHEELS_OUT", bleedingNashvilleGrade: 3, physicianId: "phy-1" };
+    const base = {
+      action: "SET_CONTEXT" as const,
+      patientClass: "ICU" as const,
+      isAddOn: true,
+      anesthesiaType: "MAC" as const,
+      delayReasonId: "dr-2",
+    };
     expect(updateCaseSchema.safeParse(base).success).toBe(true);
     for (const extra of forbiddenPhiFields) {
       expect(updateCaseSchema.safeParse({ ...base, ...extra }).success).toBe(false);
@@ -50,20 +65,34 @@ describe("Zero-PHI strict Zod validation", () => {
     }
   });
 
-  it("validates physician CRUD, dashboard config, changePin, and admin case schemas strictly", () => {
+  it("validates physician/delay CRUD, dashboard config with playlist, changePin, and admin case schemas strictly", () => {
     const validCreate = {
       operationalDate: "2026-12-20",
       roomId: "rm1",
       complexityTierId: "ebus",
       physicianId: "phy-cohen",
+      patientClass: "OUTPATIENT" as const,
+      isAddOn: false,
+      anesthesiaType: "MOD_SED" as const,
+      delayReasonId: null,
       scheduledBlockMinutes: 45,
       wheelsInAt: "2026-12-20T08:30:00.000Z",
     };
     expect(adminCreateCaseSchema.safeParse(validCreate).success).toBe(true);
     expect(
-      adminUpdateCaseSchema.safeParse({ scheduledBlockMinutes: 60, physicianId: null }).success
+      adminUpdateCaseSchema.safeParse({
+        scheduledBlockMinutes: 60,
+        physicianId: null,
+        patientClass: "ICU",
+        isAddOn: true,
+        anesthesiaType: "GA",
+      }).success
     ).toBe(true);
     expect(createPhysicianSchema.safeParse({ name: "Cohen" }).success).toBe(true);
+    expect(
+      createDelayReasonSchema.safeParse({ label: "Anesthesia Delay", category: "BOTH" })
+        .success
+    ).toBe(true);
     expect(dashboardConfigSchema.safeParse(DEFAULT_DASHBOARD_CONFIG).success).toBe(true);
     expect(
       changePinSchema.safeParse({ currentPin: "1234", newPin: "5678" }).success

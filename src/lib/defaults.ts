@@ -61,6 +61,28 @@ export const DEFAULT_PHYSICIANS = [
   { name: "Simoff", sortOrder: 7 },
 ] as const;
 
+export const DEFAULT_DELAY_REASONS = [
+  { label: "Pre-Op / Patient Late", category: "BOTH", sortOrder: 0 },
+  { label: "Anesthesia Delay", category: "BOTH", sortOrder: 1 },
+  { label: "Inpatient Transport", category: "BOTH", sortOrder: 2 },
+  { label: "Room Turnover / Cleaning", category: "TURNOVER", sortOrder: 3 },
+  { label: "Scope / Robot Setup", category: "BOTH", sortOrder: 4 },
+  { label: "Attending Delay", category: "BOTH", sortOrder: 5 },
+  { label: "Consent / Paperwork", category: "FCOTS", sortOrder: 6 },
+] as const;
+
+export const PATIENT_CLASS_OPTIONS = [
+  { value: "OUTPATIENT", label: "Outpatient", shortLabel: "OP" },
+  { value: "INPATIENT", label: "Inpatient", shortLabel: "IP" },
+  { value: "ICU", label: "ICU", shortLabel: "ICU" },
+] as const;
+
+export const ANESTHESIA_TYPE_OPTIONS = [
+  { value: "MOD_SED", label: "Mod Sed", shortLabel: "Mod Sed" },
+  { value: "MAC", label: "MAC", shortLabel: "MAC" },
+  { value: "GA", label: "General (GA)", shortLabel: "GA" },
+] as const;
+
 export const DEFAULT_SUITE_SETTINGS = {
   id: 1,
   suiteName: "Bronchoscopy Suite",

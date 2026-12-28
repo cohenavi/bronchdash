@@ -4,13 +4,17 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import {
   Activity,
+  AlertTriangle,
   BarChart3,
   Building2,
   CalendarX2,
   CheckCircle2,
+  Pause,
+  Play,
   RefreshCw,
   Settings,
   ShieldCheck,
+  SkipForward,
   SlidersHorizontal,
   Table2,
   Tablet,
@@ -36,6 +40,7 @@ import {
   DEFAULT_DASHBOARD_CONFIG,
 } from "@/lib/dashboard-config";
 import { ReportCardPayload } from "@/lib/metrics";
+import { LiveBoardClient } from "@/components/live/LiveBoardClient";
 import { DashboardCustomizeDrawer } from "./DashboardCustomizeDrawer";
 import { KpiTrendCard } from "./KpiTrendCard";
 import { StatusBadge } from "./StatusBadge";
@@ -75,6 +80,10 @@ export function ReportCardClient() {
   const [clockText, setClockText] = useState("");
   const [error, setError] = useState<string | null>(null);
 
+  // TV Playlist Auto-Rotation state
+  const [playlistSlideIdx, setPlaylistSlideIdx] = useState(0);
+  const [playlistPaused, setPlaylistPaused] = useState(false);
+
   // Customization drawer state (live preview via draftConfig)
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [draftConfig, setDraftConfig] = useState<DashboardConfig | null>(null);
@@ -105,6 +114,35 @@ export function ReportCardClient() {
 
   const activeConfig: DashboardConfig =
     draftConfig ?? data?.dashboardConfig ?? DEFAULT_DASHBOARD_CONFIG;
+
+  const playlistSlides =
+    activeConfig.playlist?.enabled && activeConfig.playlist.slides.length > 0
+      ? activeConfig.playlist.slides
+      : (["report_card"] as const);
+
+  const activeSlide =
+    playlistSlides[playlistSlideIdx % playlistSlides.length] ?? "report_card";
+
+  useEffect(() => {
+    if (
+      !activeConfig.playlist?.enabled ||
+      playlistSlides.length <= 1 ||
+      playlistPaused ||
+      drawerOpen
+    ) {
+      return;
+    }
+    const id = setInterval(() => {
+      setPlaylistSlideIdx((prev) => (prev + 1) % playlistSlides.length);
+    }, activeConfig.playlist.intervalSeconds * 1000);
+    return () => clearInterval(id);
+  }, [
+    activeConfig.playlist?.enabled,
+    activeConfig.playlist?.intervalSeconds,
+    playlistSlides.length,
+    playlistPaused,
+    drawerOpen,
+  ]);
 
   useEffect(() => {
     const secs = activeConfig.refreshSeconds;
@@ -1174,6 +1212,74 @@ export function ReportCardClient() {
             </div>
           </article>
         );
+
+      case "delayDrivers": {
+        const delaySource =
+          primaryWin.delayDrivers.topReasons.length > 0
+            ? primaryWin.delayDrivers
+            : monthly.delayDrivers;
+        const maxDelayCount = Math.max(
+          1,
+          ...delaySource.topReasons.map((d) => d.count)
+        );
+        return (
+          <article
+            key={w.id}
+            id="kpi-delay-drivers"
+            className={`rounded-2xl border shadow-xs px-5 py-4 flex flex-col justify-between min-h-0 overflow-hidden ${cardSurface}`}
+          >
+            <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-200/30">
+              <div className="flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 text-rose-500" />
+                <h2
+                  className={`text-sm font-extrabold uppercase tracking-wider ${
+                    isDark ? "text-slate-300" : "text-slate-600"
+                  }`}
+                >
+                  Top Delay Drivers
+                </h2>
+              </div>
+              <span className="text-[11px] font-bold uppercase text-slate-400 tabular-nums">
+                {delaySource.totalTagged} Tagged ({delaySource.fcotsDelayedTagged} FCOTS ·{" "}
+                {delaySource.turnoverDelayedTagged} TO)
+              </span>
+            </div>
+
+            {delaySource.topReasons.length === 0 ? (
+              <div className="flex-1 flex items-center justify-center text-xs text-slate-400">
+                No start or turnover delays tagged in this period.
+              </div>
+            ) : (
+              <div className="flex-1 flex flex-col justify-center gap-2.5 pt-2">
+                {delaySource.topReasons.slice(0, 5).map((item, idx) => (
+                  <div key={item.reasonId} className="space-y-1">
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-bold truncate">
+                        {idx + 1}. {item.label}
+                      </span>
+                      <span className="font-mono font-bold text-slate-400 shrink-0 tabular-nums">
+                        {item.count} ({item.sharePercent.toFixed(0)}%)
+                      </span>
+                    </div>
+                    <div
+                      className={`h-2 rounded-full overflow-hidden ${
+                        isDark ? "bg-slate-800" : "bg-slate-100"
+                      }`}
+                    >
+                      <div
+                        className="h-full rounded-full bg-rose-500"
+                        style={{
+                          width: `${Math.max(8, (item.count / maxDelayCount) * 100)}%`,
+                        }}
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </article>
+        );
+      }
     }
   };
 
@@ -1185,6 +1291,7 @@ export function ReportCardClient() {
   return (
     <div
       data-tv-theme={activeConfig.theme}
+      data-tv-slide={activeSlide}
       className={`min-h-screen xl:h-screen xl:w-screen xl:overflow-hidden flex flex-col ${
         isDark
           ? "bg-[#0b1220] text-slate-100"
@@ -1203,7 +1310,10 @@ export function ReportCardClient() {
           </Link>
           <div className="min-w-0">
             <h1 className="text-2xl font-extrabold tracking-tight leading-none truncate">
-              {data.suiteName} — Operational &amp; Quality Report Card
+              {data.suiteName} —{" "}
+              {activeSlide === "live_board"
+                ? "Today's Live Suite Status"
+                : "Operational & Quality Report Card"}
             </h1>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-0.5 text-xs text-slate-300 mt-1 tabular-nums">
               <span>
@@ -1228,6 +1338,42 @@ export function ReportCardClient() {
         </div>
 
         <div className="flex items-center gap-2.5 shrink-0">
+          {activeConfig.playlist?.enabled && playlistSlides.length > 1 && (
+            <div
+              id="tv-playlist-controls"
+              className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-950/80 border border-indigo-500/40 text-xs font-bold text-indigo-200"
+            >
+              <span className="tabular-nums">
+                Slide {(playlistSlideIdx % playlistSlides.length) + 1}/{playlistSlides.length}:{" "}
+                {activeSlide === "live_board" ? "Live Suite" : "Report Card"}
+              </span>
+              <button
+                id="btn-playlist-pause"
+                type="button"
+                onClick={() => setPlaylistPaused((p) => !p)}
+                className="p-1 rounded hover:bg-indigo-800/60"
+                title={playlistPaused ? "Resume auto-rotation" : "Pause auto-rotation"}
+              >
+                {playlistPaused ? (
+                  <Play className="w-3.5 h-3.5 text-emerald-300" />
+                ) : (
+                  <Pause className="w-3.5 h-3.5 text-indigo-300" />
+                )}
+              </button>
+              <button
+                id="btn-playlist-next"
+                type="button"
+                onClick={() =>
+                  setPlaylistSlideIdx((prev) => (prev + 1) % playlistSlides.length)
+                }
+                className="p-1 rounded hover:bg-indigo-800/60"
+                title="Next slide"
+              >
+                <SkipForward className="w-3.5 h-3.5 text-indigo-300" />
+              </button>
+            </div>
+          )}
+
           <div className="text-right hidden md:block mr-1">
             <div className="text-sm font-bold text-white tabular-nums">
               {clockText}
@@ -1304,36 +1450,42 @@ export function ReportCardClient() {
         </div>
       )}
 
-      {/* Dynamic Zero-Scroll 1080p Grid */}
-      <main
-        className={`flex-1 min-h-0 p-4 grid grid-cols-1 ${rowsClass} gap-4 overflow-y-auto xl:overflow-hidden`}
-      >
-        {hasTop && (
-          <section
-            aria-label="Top dashboard row"
-            className={`grid ${topGridColsClass(visibleTop.length)} gap-4 min-h-0`}
-          >
-            {visibleTop.map((w) => renderWidget(w))}
-          </section>
-        )}
+      {/* Dynamic Zero-Scroll 1080p Grid OR Live Suite Board Playlist Slide */}
+      {activeSlide === "live_board" ? (
+        <main className="flex-1 min-h-0 p-4 flex flex-col overflow-y-auto xl:overflow-hidden">
+          <LiveBoardClient embedded theme={activeConfig.theme} />
+        </main>
+      ) : (
+        <main
+          className={`flex-1 min-h-0 p-4 grid grid-cols-1 ${rowsClass} gap-4 overflow-y-auto xl:overflow-hidden`}
+        >
+          {hasTop && (
+            <section
+              aria-label="Top dashboard row"
+              className={`grid ${topGridColsClass(visibleTop.length)} gap-4 min-h-0`}
+            >
+              {visibleTop.map((w) => renderWidget(w))}
+            </section>
+          )}
 
-        {hasBottom && (
-          <section
-            aria-label="Bottom dashboard row"
-            className="flex flex-col xl:flex-row gap-4 min-h-0"
-          >
-            {visibleBottom.map((w) => (
-              <div
-                key={w.id}
-                style={{ flex: `${sizeWeight(w.size)} 1 0%` }}
-                className="min-w-0 min-h-0 flex flex-col [&>article]:flex-1"
-              >
-                {renderWidget(w)}
-              </div>
-            ))}
-          </section>
-        )}
-      </main>
+          {hasBottom && (
+            <section
+              aria-label="Bottom dashboard row"
+              className="flex flex-col xl:flex-row gap-4 min-h-0"
+            >
+              {visibleBottom.map((w) => (
+                <div
+                  key={w.id}
+                  style={{ flex: `${sizeWeight(w.size)} 1 0%` }}
+                  className="min-w-0 min-h-0 flex flex-col [&>article]:flex-1"
+                >
+                  {renderWidget(w)}
+                </div>
+              ))}
+            </section>
+          )}
+        </main>
+      )}
 
       {/* Admin PIN-Protected TV Dashboard Customizer */}
       <DashboardCustomizeDrawer

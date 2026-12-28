@@ -1,6 +1,7 @@
 import {
   CancellationReason,
   ComplexityTier,
+  DelayReason,
   Physician,
   PrismaClient,
   Room,
@@ -8,6 +9,7 @@ import {
 import {
   DEFAULT_CANCELLATION_REASONS,
   DEFAULT_COMPLEXITY_TIERS,
+  DEFAULT_DELAY_REASONS,
   DEFAULT_PHYSICIANS,
   DEFAULT_ROOMS,
   DEFAULT_SUITE_SETTINGS,
@@ -44,6 +46,7 @@ export async function seedDemoDatabase(
   await prisma.complexityTier.deleteMany();
   await prisma.cancellationReason.deleteMany();
   await prisma.physician.deleteMany();
+  await prisma.delayReason.deleteMany();
 
   await prisma.suiteSettings.upsert({
     where: { id: 1 },
@@ -69,6 +72,11 @@ export async function seedDemoDatabase(
   const physicians: Physician[] = [];
   for (const p of DEFAULT_PHYSICIANS) {
     physicians.push(await prisma.physician.create({ data: p }));
+  }
+
+  const delayReasons: DelayReason[] = [];
+  for (const dr of DEFAULT_DELAY_REASONS) {
+    delayReasons.push(await prisma.delayReason.create({ data: dr }));
   }
 
   const todayStr = formatOperationalDate(referenceDate);
@@ -204,6 +212,40 @@ export async function seedDemoDatabase(
             else if (p < 0.075) unplannedEscalationAdmission = true;
           }
 
+          // Case context pills (realistic bronchoscopy suite mix, zero patient PHI)
+          const classRoll = rand();
+          const patientClass =
+            classRoll < 0.72 ? "OUTPATIENT" : classRoll < 0.92 ? "INPATIENT" : "ICU";
+          const isAddOn = patientClass === "ICU" ? rand() < 0.65 : patientClass === "INPATIENT" ? rand() < 0.35 : rand() < 0.08;
+          const anesthesiaType =
+            tier.name === "Robot"
+              ? "GA"
+              : tier.name === "EBUS"
+                ? rand() < 0.65
+                  ? "GA"
+                  : "MAC"
+                : rand() < 0.55
+                  ? "MOD_SED"
+                  : rand() < 0.85
+                    ? "MAC"
+                    : "GA";
+
+          // Assign delay reason when FCOTS is late or turnover exceeds 20m goal
+          let delayReasonId: string | null = null;
+          const isLateFcots =
+            isFirst && wheelsInAt.getHours() * 60 + wheelsInAt.getMinutes() > 8 * 60 + 30;
+          const isLongTurnover =
+            !isFirst && turnoverMinutes !== null && turnoverMinutes > 20 && turnoverMinutes <= 120;
+          if (isLateFcots) {
+            const fcotsReasons = delayReasons.filter((d) => d.category !== "TURNOVER");
+            delayReasonId =
+              fcotsReasons[Math.floor(rand() * fcotsReasons.length)]?.id ?? null;
+          } else if (isLongTurnover && rand() < 0.78) {
+            const turnoverReasons = delayReasons.filter((d) => d.category !== "FCOTS");
+            delayReasonId =
+              turnoverReasons[Math.floor(rand() * turnoverReasons.length)]?.id ?? null;
+          }
+
           await prisma.procedureCase.create({
             data: {
               caseCode: generateAnonymousCaseCode(roomIdx + 1, seq),
@@ -211,6 +253,10 @@ export async function seedDemoDatabase(
               roomId: room.id,
               complexityTierId: tier.id,
               physicianId: roomDayPhysician.id,
+              patientClass,
+              isAddOn,
+              anesthesiaType,
+              delayReasonId,
               isFirstCaseOfDay: isFirst,
               scheduledStartOverride: null,
               scheduledBlockMinutes: tier.defaultBlockMinutes,

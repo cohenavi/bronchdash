@@ -4,41 +4,58 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Activity,
+  AlertTriangle,
   CalendarX2,
   CheckCircle2,
   Clock,
   History,
   Home,
+  Lock,
   Monitor,
   Pencil,
   Play,
   Power,
+  Radio,
+  RefreshCw,
   RotateCcw,
   Settings,
   ShieldAlert,
   Square,
   Timer,
   Undo2,
+  Unlock,
   UserCheck,
+  WifiOff,
   X,
 } from "lucide-react";
+import { ANESTHESIA_TYPE_OPTIONS, PATIENT_CLASS_OPTIONS } from "@/lib/defaults";
+import {
+  enqueueOfflineTap,
+  flushOfflineQueue,
+  isLikelyNetworkError,
+  loadOfflineQueue,
+  QueuedTap,
+} from "@/lib/offline-queue";
 import { CancellationModal } from "./CancellationModal";
 import { ComplicationsGrid } from "./ComplicationsGrid";
 import { RecentCasesDrawer } from "./RecentCasesDrawer";
 import { TimeKeypadModal } from "./TimeKeypadModal";
 import {
+  AnesthesiaTypeValue,
   ComplicationFlags,
   countFlaggedComplications,
   evaluateCaseFcots,
   formatElapsedMMSS,
   formatTimeClock,
   LoggerStateDto,
+  PatientClassValue,
   ProcedureCaseDto,
   RoomStateDto,
 } from "./types";
 
 const BLOCK_PRESETS = [15, 30, 45, 60, 75, 90, 120];
 const FCOTS_PRESETS = ["07:30", "08:00", "08:30", "09:00", "09:30", "10:00", "10:30", "11:00"];
+const LOCKED_ROOM_STORAGE_KEY = "bronchdash_locked_room_id";
 
 type UndoAction =
   | { kind: "DELETE_CASE"; caseId: string; label: string }
@@ -58,16 +75,37 @@ function shiftHHMM(hhmm: string, deltaMin: number): string {
   return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
 }
 
+function slugifyRoomName(name: string): string {
+  return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+}
+
 export function LoggerClient() {
   const [data, setData] = useState<LoggerStateDto | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [selectedRoomId, setSelectedRoomId] = useState<string>("");
+  const [lockedRoomId, setLockedRoomId] = useState<string | null>(null);
+  const [unlockModalOpen, setUnlockModalOpen] = useState(false);
+  const [unlockPin, setUnlockPin] = useState("");
+  const [unlockError, setUnlockError] = useState<string | null>(null);
+
   const [selectedTierId, setSelectedTierId] = useState<string>("");
   const [selectedPhysicianByRoom, setSelectedPhysicianByRoom] = useState<
     Record<string, string | null>
   >({});
+  const [selectedPatientClass, setSelectedPatientClass] =
+    useState<PatientClassValue>("OUTPATIENT");
+  const [selectedIsAddOn, setSelectedIsAddOn] = useState<boolean>(false);
+  const [selectedAnesthesiaType, setSelectedAnesthesiaType] =
+    useState<AnesthesiaTypeValue>("MOD_SED");
   const [showActivePhysicianPicker, setShowActivePhysicianPicker] = useState(false);
+  const [showActiveContextPicker, setShowActiveContextPicker] = useState(false);
+  const [showManualDelayPicker, setShowManualDelayPicker] = useState(false);
+
+  const [isOnline, setIsOnline] = useState<boolean>(true);
+  const [queuedTaps, setQueuedTaps] = useState<QueuedTap[]>([]);
+  const [syncingQueue, setSyncingQueue] = useState(false);
+
   const [blockOverride, setBlockOverride] = useState<number | null>(null);
   const [showFcotsOverride, setShowFcotsOverride] = useState(false);
   const [fcotsOverrideTime, setFcotsOverrideTime] = useState<string | null>(null);
@@ -107,11 +145,51 @@ export function LoggerClient() {
       if (!res.ok) throw new Error("Failed to load suite state");
       const json: LoggerStateDto = await res.json();
       setData(json);
-      setSelectedRoomId((prev) =>
-        prev && json.rooms.some((r) => r.id === prev)
-          ? prev
-          : json.rooms[0]?.id ?? ""
-      );
+      setIsOnline(true);
+
+      // Resolve URL ?room=<id-or-slug>&lock=1 or saved localStorage lock
+      let urlRoomMatch: string | null = null;
+      let urlLockRequested = false;
+      let savedLockId: string | null = null;
+      if (typeof window !== "undefined") {
+        const params = new URLSearchParams(window.location.search);
+        const roomParam = params.get("room");
+        urlLockRequested = params.get("lock") === "1" || params.get("lock") === "true";
+        if (roomParam) {
+          const lower = roomParam.trim().toLowerCase();
+          const matched = json.rooms.find(
+            (r) =>
+              r.id === roomParam ||
+              r.name.toLowerCase() === lower ||
+              slugifyRoomName(r.name) === lower
+          );
+          if (matched) urlRoomMatch = matched.id;
+        }
+        const stored = window.localStorage.getItem(LOCKED_ROOM_STORAGE_KEY);
+        if (stored && json.rooms.some((r) => r.id === stored)) {
+          savedLockId = stored;
+        }
+      }
+
+      if (urlRoomMatch && urlLockRequested) {
+        setLockedRoomId(urlRoomMatch);
+        setSelectedRoomId(urlRoomMatch);
+        if (typeof window !== "undefined") {
+          window.localStorage.setItem(LOCKED_ROOM_STORAGE_KEY, urlRoomMatch);
+        }
+      } else if (savedLockId) {
+        setLockedRoomId(savedLockId);
+        setSelectedRoomId(savedLockId);
+      } else {
+        setSelectedRoomId((prev) =>
+          urlRoomMatch
+            ? urlRoomMatch
+            : prev && json.rooms.some((r) => r.id === prev)
+            ? prev
+            : json.rooms[0]?.id ?? ""
+        );
+      }
+
       setSelectedTierId((prev) =>
         prev && json.complexityTiers.some((t) => t.id === prev)
           ? prev
@@ -128,16 +206,67 @@ export function LoggerClient() {
       });
     } catch (err) {
       console.error(err);
+      if (isLikelyNetworkError(err)) {
+        setIsOnline(false);
+      }
     } finally {
       setLoading(false);
     }
   }, []);
 
+  const handleSyncOfflineQueue = useCallback(async () => {
+    const current = loadOfflineQueue();
+    if (current.length === 0) {
+      setQueuedTaps([]);
+      return;
+    }
+    setSyncingQueue(true);
+    try {
+      const result = await flushOfflineQueue();
+      setQueuedTaps(loadOfflineQueue());
+      if (result.synced > 0) {
+        showToast(
+          `Synced ${result.synced} queued offline tap${result.synced === 1 ? "" : "s"}`
+        );
+        await fetchState();
+      }
+    } finally {
+      setSyncingQueue(false);
+    }
+  }, [fetchState, showToast]);
+
+  useEffect(() => {
+    setIsOnline(typeof navigator !== "undefined" ? navigator.onLine : true);
+    setQueuedTaps(loadOfflineQueue());
+
+    const onOnline = () => {
+      setIsOnline(true);
+      void handleSyncOfflineQueue();
+    };
+    const onOffline = () => {
+      setIsOnline(false);
+    };
+
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+    return () => {
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+    };
+  }, [handleSyncOfflineQueue]);
+
   useEffect(() => {
     fetchState();
-    const poll = setInterval(fetchState, 15000);
+    const poll = setInterval(() => {
+      if (typeof navigator === "undefined" || navigator.onLine) {
+        void fetchState();
+        if (loadOfflineQueue().length > 0) {
+          void handleSyncOfflineQueue();
+        }
+      }
+    }, 15000);
     return () => clearInterval(poll);
-  }, [fetchState]);
+  }, [fetchState, handleSyncOfflineQueue]);
 
   useEffect(() => {
     const tick = setInterval(() => setNowMs(Date.now()), 1000);
@@ -181,6 +310,65 @@ export function LoggerClient() {
     }));
   };
 
+  // Lock tablet to currently selected room (updates URL + localStorage)
+  const handleLockCurrentRoom = () => {
+    if (!currentRoom) return;
+    setLockedRoomId(currentRoom.id);
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem(LOCKED_ROOM_STORAGE_KEY, currentRoom.id);
+      const url = new URL(window.location.href);
+      url.searchParams.set("room", slugifyRoomName(currentRoom.name));
+      url.searchParams.set("lock", "1");
+      window.history.replaceState({}, "", url.toString());
+    }
+    showToast(`Tablet locked to ${currentRoom.name}`);
+  };
+
+  const completeRoomUnlock = () => {
+    setLockedRoomId(null);
+    setUnlockModalOpen(false);
+    setUnlockPin("");
+    setUnlockError(null);
+    if (typeof window !== "undefined") {
+      window.localStorage.removeItem(LOCKED_ROOM_STORAGE_KEY);
+      const url = new URL(window.location.href);
+      url.searchParams.delete("room");
+      url.searchParams.delete("lock");
+      window.history.replaceState({}, "", url.toString());
+    }
+    showToast("Room lock released — all rooms accessible");
+  };
+
+  const handleRequestUnlockRoom = () => {
+    if (!data?.settings.pinEnabled) {
+      completeRoomUnlock();
+      return;
+    }
+    setUnlockPin("");
+    setUnlockError(null);
+    setUnlockModalOpen(true);
+  };
+
+  const handleConfirmUnlockRoom = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setUnlockError(null);
+    setBusy(true);
+    try {
+      const res = await fetch("/api/settings/verify-pin", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pin: unlockPin }),
+      });
+      const body = await res.json();
+      if (!res.ok) throw new Error(body.error || "Incorrect PIN");
+      completeRoomUnlock();
+    } catch (err) {
+      setUnlockError(err instanceof Error ? err.message : "Invalid PIN");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   // Update attending physician during an active case
   const handleSetActivePhysician = async (physicianId: string | null) => {
     const active = currentRoom?.activeCase;
@@ -214,25 +402,107 @@ export function LoggerClient() {
     }
   };
 
-  // Step 1: Wheels In (Start Case — live or manual exact time)
+  // Update case context pills (OP/IP/ICU, Add-On, Anesthesia) during an active case
+  const handleSetActiveContext = async (patch: {
+    patientClass?: PatientClassValue;
+    isAddOn?: boolean;
+    anesthesiaType?: AnesthesiaTypeValue;
+  }) => {
+    const active = currentRoom?.activeCase;
+    if (!active || busy) return;
+    setBusy(true);
+    const payload = { action: "SET_CONTEXT", ...patch };
+    try {
+      const res = await fetch(`/api/cases/${active.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const body = await res.json();
+      if (!res.ok) throw new Error(body.error || "Could not update case context");
+      showToast(`Updated case context for ${active.caseCode}`);
+      await fetchState();
+    } catch (err) {
+      if (isLikelyNetworkError(err)) {
+        setIsOnline(false);
+        const nextQueue = enqueueOfflineTap({
+          label: `Context (${active.caseCode})`,
+          url: `/api/cases/${active.id}`,
+          method: "PATCH",
+          body: payload,
+        });
+        setQueuedTaps(nextQueue);
+        showToast("Offline — case context queued for automatic sync");
+      } else {
+        showToast(err instanceof Error ? err.message : "Update failed", "error");
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // Tag or clear a delay reason (late FCOTS or long turnover) during an active case
+  const handleSetActiveDelayReason = async (delayReasonId: string | null) => {
+    const active = currentRoom?.activeCase;
+    if (!active || busy) return;
+    setBusy(true);
+    const payload = { action: "SET_DELAY_REASON", delayReasonId };
+    try {
+      const res = await fetch(`/api/cases/${active.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const body = await res.json();
+      if (!res.ok) throw new Error(body.error || "Could not save delay reason");
+      setShowManualDelayPicker(false);
+      showToast(
+        body.delayReason?.label
+          ? `Delay tagged: ${body.delayReason.label}`
+          : `Cleared delay tag for ${active.caseCode}`
+      );
+      await fetchState();
+    } catch (err) {
+      if (isLikelyNetworkError(err)) {
+        setIsOnline(false);
+        const nextQueue = enqueueOfflineTap({
+          label: `Delay tag (${active.caseCode})`,
+          url: `/api/cases/${active.id}`,
+          method: "PATCH",
+          body: payload,
+        });
+        setQueuedTaps(nextQueue);
+        showToast("Offline — delay tag queued for automatic sync");
+      } else {
+        showToast(err instanceof Error ? err.message : "Update failed", "error");
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // Step 1: Wheels In (Start Case — live or manual exact time, with offline queue fallback)
   const handleWheelsIn = async (manualIso?: string): Promise<boolean> => {
     if (!currentRoom || !selectedTier || busy) return false;
     setBusy(true);
+    const capturedIso = manualIso ?? new Date().toISOString();
+    const payload: Record<string, unknown> = {
+      roomId: currentRoom.id,
+      complexityTierId: selectedTier.id,
+      scheduledBlockMinutes: effectiveBlockMinutes,
+      patientClass: selectedPatientClass,
+      isAddOn: selectedIsAddOn,
+      anesthesiaType: selectedAnesthesiaType,
+      wheelsInAt: capturedIso,
+    };
+    if (selectedPhysicianId) {
+      payload.physicianId = selectedPhysicianId;
+    }
+    if (currentRoom.nextIsFirstCase && fcotsOverrideTime) {
+      payload.scheduledStartOverride = fcotsOverrideTime;
+    }
+
     try {
-      const payload: Record<string, unknown> = {
-        roomId: currentRoom.id,
-        complexityTierId: selectedTier.id,
-        scheduledBlockMinutes: effectiveBlockMinutes,
-      };
-      if (selectedPhysicianId) {
-        payload.physicianId = selectedPhysicianId;
-      }
-      if (manualIso) {
-        payload.wheelsInAt = manualIso;
-      }
-      if (currentRoom.nextIsFirstCase && fcotsOverrideTime) {
-        payload.scheduledStartOverride = fcotsOverrideTime;
-      }
       const res = await fetch("/api/cases", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -249,6 +519,9 @@ export function LoggerClient() {
       setFcotsOverrideTime(null);
       setShowFcotsOverride(false);
       setBlockOverride(null);
+      setSelectedPatientClass("OUTPATIENT");
+      setSelectedIsAddOn(false);
+      setSelectedAnesthesiaType("MOD_SED");
       showToast(
         manualIso
           ? `Case ${body.caseCode} started — Wheels In set to ${formatTimeClock(manualIso)}`
@@ -257,6 +530,20 @@ export function LoggerClient() {
       await fetchState();
       return true;
     } catch (err) {
+      if (isLikelyNetworkError(err)) {
+        setIsOnline(false);
+        const nextQueue = enqueueOfflineTap({
+          label: `Wheels In (${currentRoom.name} · ${formatTimeClock(capturedIso)})`,
+          url: "/api/cases",
+          method: "POST",
+          body: payload,
+        });
+        setQueuedTaps(nextQueue);
+        showToast(
+          `Offline — Wheels In (${formatTimeClock(capturedIso)}) queued for sync`
+        );
+        return true;
+      }
       const msg = err instanceof Error ? err.message : "Error starting case";
       if (manualIso) setKeypadError(msg);
       showToast(msg, "error");
@@ -266,7 +553,7 @@ export function LoggerClient() {
     }
   };
 
-  // Step 2 (Scope In) & Step 3 (Scope Out) — live or manual exact time
+  // Step 2 (Scope In) & Step 3 (Scope Out) — live or manual exact time, with offline queue fallback
   const handleMilestone = async (
     action: "SCOPE_IN" | "SCOPE_OUT",
     manualIso?: string
@@ -274,12 +561,11 @@ export function LoggerClient() {
     const active = currentRoom?.activeCase;
     if (!active || busy) return false;
     setBusy(true);
+    const capturedIso = manualIso ?? new Date().toISOString();
+    const payload: Record<string, unknown> = { action };
+    if (action === "SCOPE_IN") payload.scopeInAt = capturedIso;
+    if (action === "SCOPE_OUT") payload.scopeOutAt = capturedIso;
     try {
-      const payload: Record<string, unknown> = { action };
-      if (manualIso) {
-        if (action === "SCOPE_IN") payload.scopeInAt = manualIso;
-        if (action === "SCOPE_OUT") payload.scopeOutAt = manualIso;
-      }
       const res = await fetch(`/api/cases/${active.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
@@ -304,6 +590,21 @@ export function LoggerClient() {
       await fetchState();
       return true;
     } catch (err) {
+      if (isLikelyNetworkError(err)) {
+        setIsOnline(false);
+        const labelPrefix = action === "SCOPE_IN" ? "Scope In" : "Scope Out";
+        const nextQueue = enqueueOfflineTap({
+          label: `${labelPrefix} (${active.caseCode} · ${formatTimeClock(capturedIso)})`,
+          url: `/api/cases/${active.id}`,
+          method: "PATCH",
+          body: payload,
+        });
+        setQueuedTaps(nextQueue);
+        showToast(
+          `Offline — ${labelPrefix} (${formatTimeClock(capturedIso)}) queued for sync`
+        );
+        return true;
+      }
       const msg = err instanceof Error ? err.message : "Update failed";
       if (manualIso) setKeypadError(msg);
       showToast(msg, "error");
@@ -734,6 +1035,37 @@ export function LoggerClient() {
               Today ({data.recentCasesToday.length})
             </button>
 
+            {lockedRoomId && currentRoom ? (
+              <button
+                id="btn-unlock-room"
+                type="button"
+                onClick={handleRequestUnlockRoom}
+                className="min-h-[48px] px-3.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 font-bold text-sm flex items-center gap-2 border border-amber-400/50"
+              >
+                <Lock className="w-4 h-4 text-amber-300" />
+                Locked: {currentRoom.name}
+              </button>
+            ) : currentRoom ? (
+              <button
+                id="btn-lock-room"
+                type="button"
+                onClick={handleLockCurrentRoom}
+                className="min-h-[48px] px-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-sm flex items-center gap-2 border border-slate-700"
+                title="Pin this tablet to the selected room"
+              >
+                <Unlock className="w-4 h-4 text-slate-400" />
+                <span className="hidden md:inline">Lock Room</span>
+              </button>
+            ) : null}
+
+            <Link
+              href="/live"
+              className="min-h-[48px] px-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-sm flex items-center gap-2 border border-slate-700"
+            >
+              <Radio className="w-4 h-4 text-emerald-400" />
+              <span className="hidden sm:inline">Live Board</span>
+            </Link>
+
             <Link
               href="/report-card"
               className="min-h-[48px] px-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-sm flex items-center gap-2 border border-slate-700"
@@ -771,82 +1103,157 @@ export function LoggerClient() {
       )}
 
       <main className="flex-1 max-w-6xl w-full mx-auto px-4 lg:px-6 py-5 space-y-5">
-        {/* Room Switcher Bar (Oversized Gloved-Hand Pills) */}
-        <section aria-label="Procedure room switcher">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            {data.rooms.map((room) => {
-              const isSelected = currentRoom?.id === room.id;
-              const badgeStyles: Record<RoomStateDto["liveStatus"], string> = {
-                IDLE: "bg-slate-100 text-slate-700 border-slate-200",
-                IN_ROOM: "bg-sky-100 text-sky-900 border-sky-300",
-                SCOPE_ACTIVE: "bg-teal-100 text-teal-900 border-teal-300",
-                SCOPE_OUT: "bg-indigo-100 text-indigo-900 border-indigo-300",
-                TURNOVER: "bg-amber-100 text-amber-900 border-amber-300",
-                DAY_ENDED: "bg-slate-200 text-slate-600 border-slate-300",
-              };
-              const statusLabel: Record<RoomStateDto["liveStatus"], string> = {
-                IDLE: "Idle",
-                IN_ROOM: "In Room",
-                SCOPE_ACTIVE: "Scope Active",
-                SCOPE_OUT: "Scope Out",
-                TURNOVER: "Turnover",
-                DAY_ENDED: "Day Ended",
-              };
-
-              let liveClockText: string | null = null;
-              if (room.activeCase) {
-                const refIso =
-                  room.liveStatus === "SCOPE_ACTIVE" && room.activeCase.scopeInAt
-                    ? room.activeCase.scopeInAt
-                    : room.activeCase.wheelsInAt;
-                liveClockText = formatElapsedMMSS(refIso, nowMs);
-              } else if (room.liveStatus === "TURNOVER" && room.lastCompletedAt) {
-                liveClockText = formatElapsedMMSS(room.lastCompletedAt, nowMs);
-              }
-
-              return (
-                <button
-                  key={room.id}
-                  id={`room-tab-${room.id}`}
-                  type="button"
-                  onClick={() => {
-                    setSelectedRoomId(room.id);
-                    setShowFcotsOverride(false);
-                    setFcotsOverrideTime(null);
-                  }}
-                  className={`touch-btn rounded-2xl border-2 px-5 py-3.5 text-left flex items-center justify-between gap-3 ${
-                    isSelected
-                      ? "bg-white border-slate-900 shadow-md ring-2 ring-slate-900/10"
-                      : "bg-white/75 border-slate-200 hover:border-slate-300 text-slate-700"
-                  }`}
-                >
-                  <div>
-                    <div className="text-lg font-extrabold text-slate-900 leading-tight">
-                      {room.name}
-                    </div>
-                    <div className="text-xs text-slate-500 mt-0.5 tabular-nums">
-                      {room.completedTodayCount} done today
-                      {room.activeCase ? ` · ${room.activeCase.caseCode}` : ""}
-                    </div>
-                  </div>
-                  <div className="text-right">
-                    <span
-                      className={`inline-block text-xs font-bold uppercase tracking-wide px-2.5 py-1 rounded-lg border ${
-                        badgeStyles[room.liveStatus]
-                      }`}
-                    >
-                      {statusLabel[room.liveStatus]}
-                    </span>
-                    {liveClockText && (
-                      <div className="font-mono font-bold text-sm text-slate-800 mt-1 tabular-nums">
-                        {liveClockText}
-                      </div>
-                    )}
-                  </div>
-                </button>
-              );
-            })}
+        {/* Offline Tap Queue Banner */}
+        {(!isOnline || queuedTaps.length > 0) && (
+          <div
+            id="offline-queue-banner"
+            className="rounded-2xl bg-amber-50 border-2 border-amber-400 px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 shadow-xs"
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-amber-500 text-white flex items-center justify-center shrink-0">
+                <WifiOff className="w-5 h-5" />
+              </div>
+              <div>
+                <p className="text-sm font-extrabold text-amber-950">
+                  {!isOnline
+                    ? "Offline Mode — Taps are buffered locally with exact timestamps"
+                    : `${queuedTaps.length} Offline Tap${queuedTaps.length === 1 ? "" : "s"} Ready to Sync`}
+                </p>
+                <p className="text-xs text-amber-800">
+                  {queuedTaps.length > 0
+                    ? `Queued (${queuedTaps.length}): ${queuedTaps
+                        .slice(0, 3)
+                        .map((q) => q.label)
+                        .join(" · ")}${queuedTaps.length > 3 ? " …" : ""}`
+                    : "Reconnecting automatically when suite Wi-Fi returns."}
+                </p>
+              </div>
+            </div>
+            {queuedTaps.length > 0 && (
+              <button
+                id="btn-sync-offline-queue"
+                type="button"
+                disabled={syncingQueue}
+                onClick={() => void handleSyncOfflineQueue()}
+                className="min-h-[44px] px-4 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white font-bold text-sm inline-flex items-center gap-2"
+              >
+                <RefreshCw
+                  className={`w-4 h-4 ${syncingQueue ? "animate-spin" : ""}`}
+                />
+                {syncingQueue ? "Syncing..." : `Sync Now (${queuedTaps.length})`}
+              </button>
+            )}
           </div>
+        )}
+
+        {/* Room Switcher Bar (Oversized Gloved-Hand Pills — Single Locked Banner when Room-Locked) */}
+        <section aria-label="Procedure room switcher">
+          {lockedRoomId && currentRoom ? (
+            <div
+              id="room-locked-banner"
+              className="rounded-2xl bg-white border-2 border-slate-900 px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 shadow-sm"
+            >
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-slate-900 text-amber-300 flex items-center justify-center shrink-0">
+                  <Lock className="w-5 h-5" />
+                </div>
+                <div>
+                  <div className="text-lg font-extrabold text-slate-900 leading-tight">
+                    {currentRoom.name} · Room-Locked Tablet
+                  </div>
+                  <div className="text-xs text-slate-500 tabular-nums">
+                    {currentRoom.completedTodayCount} done today
+                    {currentRoom.activeCase
+                      ? ` · Active: ${currentRoom.activeCase.caseCode}`
+                      : ""}
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleRequestUnlockRoom}
+                className="min-h-[44px] px-4 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-800 font-bold text-xs inline-flex items-center gap-1.5"
+              >
+                <Unlock className="w-3.5 h-3.5" />
+                Unlock Rooms
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {data.rooms.map((room) => {
+                const isSelected = currentRoom?.id === room.id;
+                const badgeStyles: Record<RoomStateDto["liveStatus"], string> = {
+                  IDLE: "bg-slate-100 text-slate-700 border-slate-200",
+                  IN_ROOM: "bg-sky-100 text-sky-900 border-sky-300",
+                  SCOPE_ACTIVE: "bg-teal-100 text-teal-900 border-teal-300",
+                  SCOPE_OUT: "bg-indigo-100 text-indigo-900 border-indigo-300",
+                  TURNOVER: "bg-amber-100 text-amber-900 border-amber-300",
+                  DAY_ENDED: "bg-slate-200 text-slate-600 border-slate-300",
+                };
+                const statusLabel: Record<RoomStateDto["liveStatus"], string> = {
+                  IDLE: "Idle",
+                  IN_ROOM: "In Room",
+                  SCOPE_ACTIVE: "Scope Active",
+                  SCOPE_OUT: "Scope Out",
+                  TURNOVER: "Turnover",
+                  DAY_ENDED: "Day Ended",
+                };
+
+                let liveClockText: string | null = null;
+                if (room.activeCase) {
+                  const refIso =
+                    room.liveStatus === "SCOPE_ACTIVE" && room.activeCase.scopeInAt
+                      ? room.activeCase.scopeInAt
+                      : room.activeCase.wheelsInAt;
+                  liveClockText = formatElapsedMMSS(refIso, nowMs);
+                } else if (room.liveStatus === "TURNOVER" && room.lastCompletedAt) {
+                  liveClockText = formatElapsedMMSS(room.lastCompletedAt, nowMs);
+                }
+
+                return (
+                  <button
+                    key={room.id}
+                    id={`room-tab-${room.id}`}
+                    type="button"
+                    onClick={() => {
+                      setSelectedRoomId(room.id);
+                      setShowFcotsOverride(false);
+                      setFcotsOverrideTime(null);
+                    }}
+                    className={`touch-btn rounded-2xl border-2 px-5 py-3.5 text-left flex items-center justify-between gap-3 ${
+                      isSelected
+                        ? "bg-white border-slate-900 shadow-md ring-2 ring-slate-900/10"
+                        : "bg-white/75 border-slate-200 hover:border-slate-300 text-slate-700"
+                    }`}
+                  >
+                    <div>
+                      <div className="text-lg font-extrabold text-slate-900 leading-tight">
+                        {room.name}
+                      </div>
+                      <div className="text-xs text-slate-500 mt-0.5 tabular-nums">
+                        {room.completedTodayCount} done today
+                        {room.activeCase ? ` · ${room.activeCase.caseCode}` : ""}
+                      </div>
+                    </div>
+                    <div className="text-right">
+                      <span
+                        className={`inline-block text-xs font-bold uppercase tracking-wide px-2.5 py-1 rounded-lg border ${
+                          badgeStyles[room.liveStatus]
+                        }`}
+                      >
+                        {statusLabel[room.liveStatus]}
+                      </span>
+                      {liveClockText && (
+                        <div className="font-mono font-bold text-sm text-slate-800 mt-1 tabular-nums">
+                          {liveClockText}
+                        </div>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </section>
 
         {/* Main Room Workspace */}
@@ -1117,6 +1524,77 @@ export function LoggerClient() {
                 </div>
               )}
 
+              {/* 4. Case Context Pills (1-Tap Zero-PHI Operational Context) */}
+              <div className="rounded-2xl bg-slate-50 border border-slate-200/80 p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                    4. Case Context (1-Tap Operational Tags · Zero PHI)
+                  </h3>
+                  <span className="text-xs font-semibold text-slate-600">
+                    {PATIENT_CLASS_OPTIONS.find((o) => o.value === selectedPatientClass)?.label}
+                    {selectedIsAddOn ? " · Add-On" : " · Scheduled"} ·{" "}
+                    {ANESTHESIA_TYPE_OPTIONS.find((o) => o.value === selectedAnesthesiaType)?.shortLabel}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-3">
+                  {/* Patient Class */}
+                  <div className="flex items-center gap-1.5" role="group" aria-label="Patient class">
+                    {PATIENT_CLASS_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.value}
+                        id={`ctx-class-${opt.value.toLowerCase()}`}
+                        type="button"
+                        onClick={() => setSelectedPatientClass(opt.value)}
+                        className={`min-h-[46px] px-3.5 rounded-xl border-2 text-xs font-bold transition-colors ${
+                          selectedPatientClass === opt.value
+                            ? "bg-indigo-700 border-indigo-700 text-white"
+                            : "bg-white border-slate-200 hover:border-slate-400 text-slate-800"
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <span className="hidden sm:inline-block w-px h-7 bg-slate-300" />
+
+                  {/* Scheduled vs Add-On */}
+                  <button
+                    id="ctx-addon-toggle"
+                    type="button"
+                    onClick={() => setSelectedIsAddOn((v) => !v)}
+                    className={`min-h-[46px] px-4 rounded-xl border-2 text-xs font-bold transition-colors ${
+                      selectedIsAddOn
+                        ? "bg-amber-600 border-amber-600 text-white"
+                        : "bg-white border-slate-200 hover:border-slate-400 text-slate-700"
+                    }`}
+                  >
+                    {selectedIsAddOn ? "Add-On Case ✓" : "Scheduled (Tap for Add-On)"}
+                  </button>
+
+                  <span className="hidden sm:inline-block w-px h-7 bg-slate-300" />
+
+                  {/* Anesthesia Type */}
+                  <div className="flex items-center gap-1.5" role="group" aria-label="Anesthesia type">
+                    {ANESTHESIA_TYPE_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.value}
+                        id={`ctx-anes-${opt.value.toLowerCase()}`}
+                        type="button"
+                        onClick={() => setSelectedAnesthesiaType(opt.value)}
+                        className={`min-h-[46px] px-3.5 rounded-xl border-2 text-xs font-bold transition-colors ${
+                          selectedAnesthesiaType === opt.value
+                            ? "bg-teal-700 border-teal-700 text-white"
+                            : "bg-white border-slate-200 hover:border-slate-400 text-slate-800"
+                        }`}
+                      >
+                        {opt.shortLabel}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
               {/* Giant Step 1: Wheels In CTA + Manual Time Keypad Option */}
               <div className="pt-2 flex flex-col sm:flex-row gap-3">
                 <button
@@ -1197,6 +1675,37 @@ export function LoggerClient() {
                       >
                         <UserCheck className="w-4 h-4 text-sky-700" />
                         {activeCase.physician ? activeCase.physician.name : "Assign Physician"}
+                      </button>
+                      <button
+                        id="btn-active-context-toggle"
+                        type="button"
+                        onClick={() => setShowActiveContextPicker((v) => !v)}
+                        className="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-900 text-xs font-bold inline-flex items-center gap-1.5"
+                      >
+                        {activeCase.patientClass === "INPATIENT"
+                          ? "IP"
+                          : activeCase.patientClass === "ICU"
+                          ? "ICU"
+                          : "OP"}
+                        {activeCase.isAddOn ? " · Add-On" : ""} ·{" "}
+                        {activeCase.anesthesiaType === "MOD_SED"
+                          ? "Mod Sed"
+                          : activeCase.anesthesiaType}
+                      </button>
+                      <button
+                        id="btn-active-delay-toggle"
+                        type="button"
+                        onClick={() => setShowManualDelayPicker((v) => !v)}
+                        className={`px-2.5 py-1 rounded-lg border text-xs font-bold inline-flex items-center gap-1 ${
+                          activeCase.delayReason
+                            ? "bg-rose-50 border-rose-300 text-rose-900"
+                            : "bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-600"
+                        }`}
+                      >
+                        <AlertTriangle className="w-3.5 h-3.5" />
+                        {activeCase.delayReason
+                          ? `Delay: ${activeCase.delayReason.label}`
+                          : "Tag Delay"}
                       </button>
                       {liveFcotsResult === "ON_TIME" && (
                         <span className="px-3 py-1 rounded-lg bg-emerald-100 text-emerald-900 border border-emerald-300 text-xs font-bold uppercase">
@@ -1296,6 +1805,122 @@ export function LoggerClient() {
                   ))}
                 </div>
               )}
+
+              {/* Quick 1-Tap Case Context Strip during Active Case */}
+              {showActiveContextPicker && (
+                <div
+                  id="active-context-strip"
+                  className="rounded-2xl bg-indigo-50/70 border border-indigo-200 p-3.5 flex flex-wrap items-center gap-2.5"
+                >
+                  <span className="text-xs font-bold uppercase tracking-wider text-indigo-900">
+                    Context:
+                  </span>
+                  {PATIENT_CLASS_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      disabled={busy}
+                      onClick={() => handleSetActiveContext({ patientClass: opt.value })}
+                      className={`min-h-[42px] px-3 rounded-xl border-2 text-xs font-bold ${
+                        activeCase.patientClass === opt.value
+                          ? "bg-indigo-700 border-indigo-700 text-white"
+                          : "bg-white border-indigo-200 text-slate-800"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => handleSetActiveContext({ isAddOn: !activeCase.isAddOn })}
+                    className={`min-h-[42px] px-3 rounded-xl border-2 text-xs font-bold ${
+                      activeCase.isAddOn
+                        ? "bg-amber-600 border-amber-600 text-white"
+                        : "bg-white border-indigo-200 text-slate-700"
+                    }`}
+                  >
+                    {activeCase.isAddOn ? "Add-On ✓" : "Scheduled"}
+                  </button>
+                  {ANESTHESIA_TYPE_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      disabled={busy}
+                      onClick={() => handleSetActiveContext({ anesthesiaType: opt.value })}
+                      className={`min-h-[42px] px-3 rounded-xl border-2 text-xs font-bold ${
+                        activeCase.anesthesiaType === opt.value
+                          ? "bg-teal-700 border-teal-700 text-white"
+                          : "bg-white border-indigo-200 text-slate-800"
+                      }`}
+                    >
+                      {opt.shortLabel}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {/* Contextual 1-Tap Delay Reason Strip (auto-surfaces on Late FCOTS or Long Turnover) */}
+              {data.delayReasons.length > 0 &&
+                (showManualDelayPicker ||
+                  (!activeCase.delayReasonId &&
+                    (liveFcotsResult === "LATE" ||
+                      (activeCase.turnoverMinutes !== null &&
+                        activeCase.turnoverMinutes >
+                          data.settings.metricGoals.turnoverMinutes.target &&
+                        activeCase.turnoverMinutes <=
+                          data.settings.maxTurnoverMinutes)))) && (
+                  <div
+                    id="delay-reason-strip"
+                    className="rounded-2xl bg-rose-50/90 border-2 border-rose-200 p-3.5 space-y-2.5"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-extrabold uppercase tracking-wider text-rose-900 flex items-center gap-1.5">
+                        <AlertTriangle className="w-4 h-4 text-rose-600" />
+                        {liveFcotsResult === "LATE"
+                          ? "First Case Started Late — 1-Tap Delay Reason (Optional)"
+                          : activeCase.turnoverMinutes !== null &&
+                            activeCase.turnoverMinutes >
+                              data.settings.metricGoals.turnoverMinutes.target
+                          ? `Turnover ${Math.round(activeCase.turnoverMinutes)}m (Goal ≤ ${data.settings.metricGoals.turnoverMinutes.target}m) — 1-Tap Delay Reason`
+                          : "Tag Start / Turnover Delay Reason (Optional)"}
+                      </span>
+                      {activeCase.delayReasonId && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => handleSetActiveDelayReason(null)}
+                          className="text-xs font-bold text-rose-700 hover:underline"
+                        >
+                          Clear Tag
+                        </button>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {data.delayReasons.map((dr) => {
+                        const selected = activeCase.delayReasonId === dr.id;
+                        return (
+                          <button
+                            key={dr.id}
+                            id={`delay-btn-${dr.label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}
+                            type="button"
+                            disabled={busy}
+                            onClick={() =>
+                              handleSetActiveDelayReason(selected ? null : dr.id)
+                            }
+                            className={`min-h-[44px] px-3.5 rounded-xl border-2 text-xs font-bold transition-colors ${
+                              selected
+                                ? "bg-rose-700 border-rose-700 text-white shadow-xs"
+                                : "bg-white border-rose-200 hover:border-rose-400 text-slate-900"
+                            }`}
+                          >
+                            {dr.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
 
               {/* 4-Step Milestone Timeline Strip with Per-Step Manual Time Edit / Entry */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
@@ -1718,6 +2343,79 @@ export function LoggerClient() {
         onAdjustTime={handleAdjustCaseTime}
         onUpdateFlags={handleRetroFlags}
       />
+
+      {/* Room Unlock PIN Modal (no default PIN hint) */}
+      {unlockModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="room-unlock-title"
+          className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4"
+        >
+          <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 max-w-sm w-full p-6 space-y-5">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="w-10 h-10 rounded-xl bg-slate-900 text-amber-300 flex items-center justify-center">
+                  <Lock className="w-5 h-5" />
+                </div>
+                <h2 id="room-unlock-title" className="text-lg font-extrabold text-slate-900">
+                  Unlock Tablet Rooms
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setUnlockModalOpen(false)}
+                className="w-9 h-9 rounded-lg hover:bg-slate-100 flex items-center justify-center text-slate-500"
+                aria-label="Close unlock dialog"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <form onSubmit={handleConfirmUnlockRoom} className="space-y-4">
+              <div>
+                <label
+                  htmlFor="room-unlock-pin-input"
+                  className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5"
+                >
+                  Admin PIN
+                </label>
+                <input
+                  id="room-unlock-pin-input"
+                  type="password"
+                  inputMode="numeric"
+                  autoFocus
+                  value={unlockPin}
+                  onChange={(e) => setUnlockPin(e.target.value)}
+                  placeholder="Enter PIN"
+                  className="w-full h-12 rounded-xl border-2 border-slate-300 px-4 text-center font-mono text-xl font-bold tracking-widest focus:outline-none focus:border-slate-900"
+                />
+              </div>
+              {unlockError && (
+                <p className="text-xs font-bold text-rose-600 text-center">
+                  {unlockError}
+                </p>
+              )}
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setUnlockModalOpen(false)}
+                  className="flex-1 h-11 rounded-xl border border-slate-300 font-bold text-sm text-slate-700 hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  id="btn-confirm-unlock-room"
+                  type="submit"
+                  disabled={busy || unlockPin.length < 4}
+                  className="flex-1 h-11 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white font-bold text-sm"
+                >
+                  Unlock
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

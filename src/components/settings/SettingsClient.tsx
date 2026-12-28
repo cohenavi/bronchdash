@@ -10,6 +10,7 @@ import {
   ClipboardList,
   Database,
   Download,
+  FileText,
   Home,
   Lock,
   Monitor,
@@ -21,6 +22,7 @@ import {
   Tablet,
 } from "lucide-react";
 import { MetricGoals } from "@/lib/defaults";
+import { DatabaseBackupCard } from "./DatabaseBackupCard";
 import { DatabaseResetCard } from "./DatabaseResetCard";
 import { PinGate } from "./PinGate";
 
@@ -54,6 +56,14 @@ interface PhysicianItem {
   sortOrder: number;
 }
 
+interface DelayReasonItem {
+  id: string;
+  label: string;
+  category: "BOTH" | "FCOTS" | "TURNOVER" | string;
+  isActive: boolean;
+  sortOrder: number;
+}
+
 interface SettingsPayload {
   authorized: boolean;
   pinEnabled: boolean;
@@ -73,6 +83,7 @@ interface SettingsPayload {
   complexityTiers: TierItem[];
   cancellationReasons: ReasonItem[];
   physicians: PhysicianItem[];
+  delayReasons: DelayReasonItem[];
 }
 
 const WEEKDAYS = [
@@ -140,6 +151,8 @@ export function SettingsClient() {
   const [newTierMinutes, setNewTierMinutes] = useState(45);
   const [newTierColor, setNewTierColor] = useState("#059669");
   const [newReasonLabel, setNewReasonLabel] = useState("");
+  const [newDelayLabel, setNewDelayLabel] = useState("");
+  const [newDelayCategory, setNewDelayCategory] = useState<"BOTH" | "FCOTS" | "TURNOVER">("BOTH");
 
   // Seed confirmation
   const [confirmSeed, setConfirmSeed] = useState(false);
@@ -241,6 +254,53 @@ export function SettingsClient() {
       await loadSettings();
     } catch (err) {
       notify(err instanceof Error ? err.message : "Save failed", "error");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // Delay Reasons CRUD
+  const handleAddDelayReason = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newDelayLabel.trim()) return;
+    setSaving(true);
+    try {
+      const res = await fetch("/api/delay-reasons", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          label: newDelayLabel.trim(),
+          category: newDelayCategory,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Could not add delay reason");
+      setNewDelayLabel("");
+      notify(`Added delay reason "${json.label}"`);
+      await loadSettings();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Add failed", "error");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleUpdateDelayReason = async (
+    id: string,
+    patch: Partial<DelayReasonItem>
+  ) => {
+    setSaving(true);
+    try {
+      const res = await fetch(`/api/delay-reasons/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(patch),
+      });
+      if (!res.ok) throw new Error("Could not update delay reason");
+      notify("Delay reason updated");
+      await loadSettings();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Update failed", "error");
     } finally {
       setSaving(false);
     }
@@ -581,14 +641,24 @@ export function SettingsClient() {
               </p>
             </div>
           </div>
-          <Link
-            id="link-open-case-manager"
-            href="/settings/cases"
-            className="h-11 px-5 rounded-xl bg-teal-700 hover:bg-teal-600 text-white font-bold text-sm inline-flex items-center justify-center gap-2 shrink-0 shadow-xs"
-          >
-            <span>Open Case Log Manager</span>
-            <ArrowRight className="w-4 h-4" />
-          </Link>
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <Link
+              id="link-open-executive-report"
+              href="/settings/report"
+              className="h-11 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-sm inline-flex items-center justify-center gap-2 shadow-xs"
+            >
+              <FileText className="w-4 h-4 text-teal-300" />
+              <span>Executive PDF Report</span>
+            </Link>
+            <Link
+              id="link-open-case-manager"
+              href="/settings/cases"
+              className="h-11 px-5 rounded-xl bg-teal-700 hover:bg-teal-600 text-white font-bold text-sm inline-flex items-center justify-center gap-2 shadow-xs"
+            >
+              <span>Open Case Log Manager</span>
+              <ArrowRight className="w-4 h-4" />
+            </Link>
+          </div>
         </section>
 
         {/* 1. Suite & Operational Configuration */}
@@ -1356,6 +1426,98 @@ export function SettingsClient() {
           </form>
         </section>
 
+        {/* 5b. Start & Turnover Delay Reasons CRUD */}
+        <section
+          id="settings-delay-reasons-section"
+          className="bg-white rounded-3xl border border-slate-200/90 p-6 shadow-xs space-y-4"
+        >
+          <div>
+            <h2 className="text-lg font-extrabold text-slate-900">
+              Start &amp; Turnover Delay Reasons
+            </h2>
+            <p className="text-xs text-slate-500">
+              1-tap delay tags surfaced on the Live Logger when FCOTS is late or room turnover exceeds goal, powering the Top Delay Drivers widget and Executive Report.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+            {payload.delayReasons.map((dr) => (
+              <div
+                key={dr.id}
+                className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 px-3.5 py-2 bg-slate-50/60"
+              >
+                <input
+                  type="text"
+                  defaultValue={dr.label}
+                  onBlur={(e) => {
+                    const val = e.target.value.trim();
+                    if (val && val !== dr.label) {
+                      handleUpdateDelayReason(dr.id, { label: val });
+                    }
+                  }}
+                  className="h-9 flex-1 min-w-[140px] rounded-lg border border-slate-300 bg-white px-3 text-sm font-bold text-slate-900"
+                />
+                <select
+                  value={dr.category}
+                  onChange={(e) =>
+                    handleUpdateDelayReason(dr.id, { category: e.target.value })
+                  }
+                  className="h-9 rounded-lg border border-slate-300 bg-white px-2 text-xs font-bold text-slate-700"
+                >
+                  <option value="BOTH">Both</option>
+                  <option value="FCOTS">FCOTS</option>
+                  <option value="TURNOVER">Turnover</option>
+                </select>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() =>
+                    handleUpdateDelayReason(dr.id, { isActive: !dr.isActive })
+                  }
+                  className={`h-9 px-3 rounded-lg text-xs font-bold border ${
+                    dr.isActive
+                      ? "bg-emerald-50 border-emerald-300 text-emerald-900"
+                      : "bg-slate-200 border-slate-300 text-slate-600"
+                  }`}
+                >
+                  {dr.isActive ? "Active" : "Inactive"}
+                </button>
+              </div>
+            ))}
+          </div>
+
+          <form onSubmit={handleAddDelayReason} className="flex flex-wrap gap-2.5 pt-2">
+            <input
+              id="input-new-delay-label"
+              type="text"
+              placeholder="New delay reason (e.g. Pacemaker Check)"
+              value={newDelayLabel}
+              onChange={(e) => setNewDelayLabel(e.target.value)}
+              className="flex-1 min-w-[220px] h-11 rounded-xl border border-slate-300 px-3.5 text-sm font-semibold"
+            />
+            <select
+              value={newDelayCategory}
+              onChange={(e) =>
+                setNewDelayCategory(e.target.value as "BOTH" | "FCOTS" | "TURNOVER")
+              }
+              className="h-11 rounded-xl border border-slate-300 bg-white px-3 text-sm font-bold text-slate-800"
+            >
+              <option value="BOTH">FCOTS &amp; Turnover</option>
+              <option value="FCOTS">FCOTS Only</option>
+              <option value="TURNOVER">Turnover Only</option>
+            </select>
+            <button
+              id="btn-add-delay-reason"
+              type="submit"
+              disabled={saving || !newDelayLabel.trim()}
+              className="h-11 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white font-bold text-sm flex items-center gap-1.5"
+            >
+              <Plus className="w-4 h-4" />
+              Add Delay Reason
+            </button>
+          </form>
+        </section>
+
         {/* 6. De-Identified CSV Exports & Demo Seed Utility */}
         <section className="grid grid-cols-1 md:grid-cols-2 gap-6">
           <div className="bg-white rounded-3xl border border-slate-200/90 p-6 shadow-xs space-y-4">
@@ -1450,6 +1612,19 @@ export function SettingsClient() {
               </div>
             )}
           </div>
+        </section>
+
+        {/* 6b. One-Click SQLite Backup & Restore */}
+        <section>
+          <DatabaseBackupCard
+            onRestored={async (info) => {
+              notify(
+                `Database restored successfully (${info.cases} cases, ${info.rooms} rooms, ${info.physicians} physicians)`
+              );
+              await loadSettings();
+            }}
+            onError={(msg) => notify(msg, "error")}
+          />
         </section>
 
         {/* 7. Delete Database & Start Fresh */}

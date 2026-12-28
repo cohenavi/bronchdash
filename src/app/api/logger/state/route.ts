@@ -21,6 +21,7 @@ export async function GET(request: Request) {
     complexityTiers,
     cancellationReasons,
     physicians,
+    delayReasons,
     todayCases,
     todayCancellations,
   ] = await Promise.all([
@@ -41,9 +42,13 @@ export async function GET(request: Request) {
       where: { isActive: true },
       orderBy: [{ name: "asc" }],
     }),
+    prisma.delayReason.findMany({
+      where: { isActive: true },
+      orderBy: [{ sortOrder: "asc" }, { label: "asc" }],
+    }),
     prisma.procedureCase.findMany({
       where: { operationalDate },
-      include: { room: true, complexityTier: true, physician: true },
+      include: { room: true, complexityTier: true, physician: true, delayReason: true },
       orderBy: [{ wheelsInAt: "asc" }],
     }),
     prisma.cancellationEvent.findMany({
@@ -117,6 +122,7 @@ export async function GET(request: Request) {
       complexityTiers,
       cancellationReasons,
       physicians,
+      delayReasons,
       recentCasesToday: [...todayCases].reverse(),
       recentCancellationsToday: todayCancellations,
     },

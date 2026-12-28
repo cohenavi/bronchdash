@@ -4,11 +4,15 @@ import { useState } from "react";
 import { Save, X } from "lucide-react";
 import { ComplicationsGrid } from "@/components/logger/ComplicationsGrid";
 import {
+  AnesthesiaTypeValue,
   ComplicationFlags,
   ComplexityTierDto,
+  DelayReasonDto,
+  PatientClassValue,
   PhysicianDto,
   ProcedureCaseDto,
 } from "@/components/logger/types";
+import { ANESTHESIA_TYPE_OPTIONS, PATIENT_CLASS_OPTIONS } from "@/lib/defaults";
 
 interface RoomOption {
   id: string;
@@ -22,6 +26,7 @@ interface CaseEditorModalProps {
   rooms: RoomOption[];
   tiers: ComplexityTierDto[];
   physicians: PhysicianDto[];
+  delayReasons: DelayReasonDto[];
   defaultDate: string;
   onClose: () => void;
   onSaved: (saved: ProcedureCaseDto, mode: "create" | "edit") => Promise<void>;
@@ -48,6 +53,7 @@ export function CaseEditorModal({
   rooms,
   tiers,
   physicians,
+  delayReasons,
   defaultDate,
   onClose,
   onSaved,
@@ -66,6 +72,16 @@ export function CaseEditorModal({
   );
   const [physicianId, setPhysicianId] = useState(
     initialCase?.physicianId ?? ""
+  );
+  const [patientClass, setPatientClass] = useState<PatientClassValue>(
+    initialCase?.patientClass ?? "OUTPATIENT"
+  );
+  const [isAddOn, setIsAddOn] = useState<boolean>(initialCase?.isAddOn ?? false);
+  const [anesthesiaType, setAnesthesiaType] = useState<AnesthesiaTypeValue>(
+    initialCase?.anesthesiaType ?? "MOD_SED"
+  );
+  const [delayReasonId, setDelayReasonId] = useState<string>(
+    initialCase?.delayReasonId ?? ""
   );
   const [scheduledBlockMinutes, setScheduledBlockMinutes] = useState(
     initialCase?.scheduledBlockMinutes ?? defaultTier?.defaultBlockMinutes ?? 45
@@ -135,6 +151,10 @@ export function CaseEditorModal({
       roomId,
       complexityTierId,
       physicianId: physicianId || null,
+      patientClass,
+      isAddOn,
+      anesthesiaType,
+      delayReasonId: delayReasonId || null,
       scheduledBlockMinutes: Number(scheduledBlockMinutes),
       scheduledStartOverride: scheduledStartOverride || null,
       wheelsInAt: wheelsInIso,
@@ -315,6 +335,89 @@ export function CaseEditorModal({
                 onChange={(e) => setScheduledBlockMinutes(Number(e.target.value))}
                 className="w-full h-11 rounded-xl border border-slate-300 px-3 text-sm font-mono font-bold text-slate-900"
               />
+            </div>
+          </div>
+
+          {/* Case Context & Delay Reason (Zero PHI) */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
+            <div>
+              <label
+                htmlFor="editor-patient-class"
+                className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5"
+              >
+                Patient Class
+              </label>
+              <select
+                id="editor-patient-class"
+                value={patientClass}
+                onChange={(e) => setPatientClass(e.target.value as PatientClassValue)}
+                className="w-full h-11 rounded-xl border border-slate-300 px-3 text-sm font-bold bg-white text-slate-900"
+              >
+                {PATIENT_CLASS_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label
+                htmlFor="editor-anesthesia"
+                className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5"
+              >
+                Anesthesia
+              </label>
+              <select
+                id="editor-anesthesia"
+                value={anesthesiaType}
+                onChange={(e) =>
+                  setAnesthesiaType(e.target.value as AnesthesiaTypeValue)
+                }
+                className="w-full h-11 rounded-xl border border-slate-300 px-3 text-sm font-bold bg-white text-slate-900"
+              >
+                {ANESTHESIA_TYPE_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label
+                htmlFor="editor-delay-reason"
+                className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5"
+              >
+                Delay Reason
+              </label>
+              <select
+                id="editor-delay-reason"
+                value={delayReasonId}
+                onChange={(e) => setDelayReasonId(e.target.value)}
+                className="w-full h-11 rounded-xl border border-slate-300 px-3 text-sm font-bold bg-white text-slate-900"
+              >
+                <option value="">None</option>
+                {delayReasons.map((dr) => (
+                  <option key={dr.id} value={dr.id}>
+                    {dr.label}
+                    {dr.isActive ? "" : " (Inactive)"}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex items-end">
+              <label className="w-full h-11 rounded-xl border border-slate-300 bg-slate-50 px-3.5 flex items-center gap-2.5 text-sm font-bold text-slate-800 cursor-pointer">
+                <input
+                  id="editor-is-addon"
+                  type="checkbox"
+                  checked={isAddOn}
+                  onChange={(e) => setIsAddOn(e.target.checked)}
+                  className="w-4 h-4 accent-amber-600"
+                />
+                Add-On Case
+              </label>
             </div>
           </div>
 

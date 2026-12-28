@@ -23,6 +23,17 @@ export interface PhysicianDto {
   sortOrder: number;
 }
 
+export interface DelayReasonDto {
+  id: string;
+  label: string;
+  category: "BOTH" | "FCOTS" | "TURNOVER" | string;
+  isActive: boolean;
+  sortOrder: number;
+}
+
+export type PatientClassValue = "OUTPATIENT" | "INPATIENT" | "ICU";
+export type AnesthesiaTypeValue = "MOD_SED" | "MAC" | "GA";
+
 export interface ProcedureCaseDto {
   id: string;
   caseCode: string;
@@ -33,6 +44,11 @@ export interface ProcedureCaseDto {
   complexityTier: ComplexityTierDto;
   physicianId: string | null;
   physician: PhysicianDto | null;
+  patientClass: PatientClassValue;
+  isAddOn: boolean;
+  anesthesiaType: AnesthesiaTypeValue;
+  delayReasonId: string | null;
+  delayReason: DelayReasonDto | null;
   isFirstCaseOfDay: boolean;
   scheduledStartOverride: string | null;
   scheduledBlockMinutes: number;
@@ -93,6 +109,7 @@ export interface LoggerStateDto {
   complexityTiers: ComplexityTierDto[];
   cancellationReasons: CancellationReasonDto[];
   physicians: PhysicianDto[];
+  delayReasons: DelayReasonDto[];
   recentCasesToday: ProcedureCaseDto[];
   recentCancellationsToday: CancellationEventDto[];
 }
