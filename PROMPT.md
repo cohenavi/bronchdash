@@ -1,183 +1,237 @@
 /plan
 
 # Goal
-Build a full-stack, zero-PHI web application for tracking and displaying operational and quality metrics for a bronchoscopy suite. The system must minimize pre-procedure-day setup by generating procedural data on the fly through a touch-first tablet interface, while automatically feeding a wall-mounted "Report Card" TV dashboard showing **last week's performance** and **monthly trends**, backed by a customizable admin configuration panel.
+Build **BronchDash**, a full-stack, zero-patient-PHI web application for tracking and displaying operational and quality metrics for a bronchoscopy suite. The system minimizes pre-procedure-day setup by generating procedural data on the fly through a touch-first tablet interface (`/logger`), powers a real-time charge-nurse/pre-op room wallboard (`/live`), feeds a customizable wall-mounted "Report Card" TV dashboard (`/report-card`) showing **last week's performance** and **monthly trends**, and provides a PIN-protected admin console (`/settings`, `/settings/cases`, `/settings/report`) for suite customization, physician room monitoring, executive PDF reporting, and SQLite backup/restore.
 
 ---
 
 # Strict Constraints (Non-Negotiable)
-1. **Zero PHI (Protected Health Information):**
-   - The application MUST NEVER collect, store, log, display, or transmit any PHI.
-   - Explicitly forbid fields for patient name, MRN, date of birth, age, sex, address, physician/staff personal identifiers, or open free-text clinical notes where staff might inadvertently type patient details.
+1. **Zero Patient PHI (Protected Health Information):**
+   - The application MUST NEVER collect, store, log, display, or transmit any patient PHI.
+   - Explicitly forbid fields for patient name, MRN, date of birth, age, sex, address, or open free-text clinical notes where staff might inadvertently type patient details (enforced via `zod` `.strict()` schemas on all API endpoints).
    - Identify cases strictly by anonymous sequential/ephemeral tokens (e.g., `RM1-001` per day or internal UUIDs).
+   - **Attending Physician Privacy Boundary:** Attending physician assignments are tracked strictly for internal room monitoring on `/logger`, `/settings`, `/settings/cases`, admin CSV exports, and opt-in admin views (`/settings/report` and PIN-gated Staff View on `/live`). Physician names and physician metrics MUST NEVER appear on the wall-mounted TV Report Card (`/report-card` or `/api/report-card`).
 2. **Zero External Data Leakage:**
-   - All data must persist locally in an embedded database (SQLite) with no third-party analytics, telemetry, or external cloud API calls.
+   - All data persists locally in an embedded SQLite database (`prisma/dev.db` locally, `/data/bronchdash.db` in Docker) with zero third-party analytics, telemetry, external font CDNs, or cloud API calls.
 3. **Minimal Pre-Day Entry:**
    - Staff must NOT be required to upload or manually type a daily schedule before the day begins.
-   - Scheduled block times, first-case target start times, and operational room hours must derive from configurable defaults (with optional 1-tap overrides at case start).
+   - Scheduled block times, first-case target start times, and operational room hours derive from configurable defaults (with optional 1-tap overrides at case start).
 4. **Gloved-Hand / Tablet-First Ergonomics:**
-   - The live data-entry dashboard must require zero keyboard typing during routine clinical workflow. All primary actions must be oversized touch buttons (minimum `64px` height, generous spacing, high contrast, immediate visual confirmation, and an Undo/Time-Adjust safeguard for accidental taps).
+   - The live data-entry dashboard requires zero keyboard typing during routine clinical workflow. All primary actions use oversized touch buttons (minimum `64px` height, generous spacing, high contrast, immediate visual confirmation, Undo/Time-Adjust safeguards, a touch time keypad for manual milestone edits, Room-Locked Tablet Mode, and an Offline Tap Queue).
 
 ---
 
-# Recommended Tech Stack & Architecture
-- **Framework:** Next.js (App Router) with TypeScript and Tailwind CSS
-- **Database:** SQLite via Prisma (or Drizzle ORM) for zero-config local persistence and clean schema migrations
-- **Charts:** Recharts (responsive, clean SVG charts for TV legibility)
-- **Live Updates:** Polling (every 15 seconds) or Server-Sent Events (SSE) so the Report Card TV view updates automatically without manual refresh
-- **Testing:** Vitest for metric calculation unit tests + `/browser` visual and workflow verification
+# Tech Stack & Deployment Architecture
+- **Framework:** Next.js 16 (App Router, `output: "standalone"`) with TypeScript and Tailwind CSS v4
+- **Database:** SQLite via Prisma 6 for zero-config local persistence and clean schema migrations
+- **Validation:** Zod `.strict()` schemas on all API inputs
+- **Charts:** Recharts (responsive SVG bar, line, area, and donut charts for TV legibility)
+- **Live Updates:** Automatic polling (5s on `/live`, 15s on `/logger`, configurable `15s`/`30s`/`60s`/Off on `/report-card`)
+- **Deployment:** Multi-stage `Dockerfile` (with isolated Prisma CLI stage for runtime migrations), `docker-compose.yml` (build from source), `docker-compose.ghcr.yml` (deploy from GHCR release images), `scripts/docker-entrypoint.sh` (automatic rolling pre-start SQLite backups in `/data/backups` + `prisma migrate deploy`), `GET /api/health`, and `.github/workflows/docker-publish.yml` (multi-arch `linux/amd64` + `linux/arm64` GHCR publishing on `v*.*.*` releases)
+- **Testing:** Vitest for metrics & zero-PHI strict validation unit tests + end-to-end browser verification
 
 ---
 
 # Application Views & Functional Specifications
 
+## 0. Root Launchpad (`/`)
+- Displays live suite status summary (Active Procedure Rooms, In Progress Now, Completed Today, Historical Cases Logged) and 4 direct workspace cards:
+  1. **Live Room Logger** (`/logger`)
+  2. **Today's Live Board** (`/live`)
+  3. **TV Report Card** (`/report-card`)
+  4. **Admin Settings** (`/settings`)
+
+---
+
 ## 1. Live Touch-First Logging Dashboard (`/logger`)
 Optimized for wall-mounted tablets and desktop browsers used by nurses and respiratory/bronchoscopy technicians inside or outside procedure rooms.
 
-- **Room Switcher:** Large tabs/pills at the top for each active room (e.g., `Bronch 1`, `Bronch 2`, `Pleeural 3` — configurable in Settings), showing live room status badge (`Idle`, `In Room`, `Scope Active`, `Turnover`).
+- **Room Switcher & Room-Locked Tablet Mode:**
+  - Large tabs/pills at the top for each active room (e.g., `Bronch 1`, `Bronch 2`, `Pleural 3` — configurable in Settings), showing live room status badge (`Idle`, `In Room`, `Scope Active`, `Scope Out`, `Turnover`, `Day Ended`) and live ticking clock.
+  - **Room-Locked Tablet Mode:** Pin a tablet to a single room via the **Lock Room** button or URL query params (`/logger?room=<room-slug-or-id>&lock=1`), persisted in `localStorage`. When locked, other room tabs are hidden; unlocking requires the Admin PIN (when PIN is enabled).
+- **Offline Tap Queue (Lead-Lined Room Resilience):**
+  - Automatically buffers taps (`Wheels In`, `Scope In`, `Scope Out`, `Context`, `Delay Tag`) in `localStorage` with exact captured timestamps whenever `navigator.onLine` is false or a network fetch fails.
+  - Displays a high-visibility offline/queued banner with a manual **Sync Now** button and automatically replays queued taps in FIFO order when Wi-Fi reconnects.
 - **On-the-Fly Case Workflow (State Machine per Room):**
-  1. **Start Case / Complexity Selection:**
-     - Display large 1-tap buttons for each configured **Procedure Complexity** tier (showing its default scheduled block time, e.g., `Robot - 75m`, `EBUS - 45m`, `TBBx - 30m` `Airway - 15m`,).
-     - Auto-detect whether this is the room's **First Case of the Day** (displays an "FCOTS Eligible - Target 08:30" badge, with a 1-tap override button if the room's first case had a later scheduled start time).
-     - Optional 1-tap override for scheduled block duration (e.g., `30m`, `45m`, `60m`, `90m`, `120m`) if a specific case differs from the tier default.
-  2. **One-Tap Milestone Buttons (Sequential with Live Timers):**
-     - **Step 1: Wheels In** — Starts case, records `wheelsInAt`. If Case #1 in the room, evaluates FCOTS immediately. If Case #2+, automatically closes the active Turnover Timer and records Room Turnover Time.
-     - **Step 2: Scope In** — Records `scopeInAt` and displays live procedure duration timer vs. scheduled block time (progress bar turns amber near block limit, red if over).
+  1. **Start Case Setup (1-Tap Selections):**
+     - **Procedure Complexity Tier:** Large 1-tap buttons showing default scheduled block time (`Robot - 75m`, `EBUS - 45m`, `TBBx - 30m`, `Airway - 15m`).
+     - **Optional Block Override:** 1-tap presets (`15m`, `30m`, `45m`, `60m`, `75m`, `90m`, `120m`).
+     - **FCOTS Auto-Detection:** Automatically flags the room's **First Case of the Day** (`FCOTS Eligible - Target 08:30`) with a 1-tap scheduled start override if needed.
+     - **Attending Physician Selector (Alphabetical):** 1-tap alphabetical attending buttons (pre-seeded: `Alnijoumi`, `Cohen`, `Debiane`, `Diaz`, `Kapadia`, `Kassab`, `Peralta`, `Simoff`) plus `Unassigned`. Selection is remembered per room across consecutive cases on the same day and can also be switched mid-case via a 1-tap badge.
+     - **Case Context Pills (Zero-PHI):** Lightweight 1-tap operational tags for **Patient Class** (`Outpatient`, `Inpatient`, `ICU`), **Schedule Type** (`Scheduled` vs. `Add-On`), and **Anesthesia Type** (`Mod Sed`, `MAC`, `GA`), also editable mid-case.
+  2. **One-Tap Milestone Buttons + Touch Time Keypad (All 4 Milestones):**
+     - **Step 1: Wheels In** — Starts case, records `wheelsInAt`, evaluates FCOTS (Case #1) or closes the active Turnover Timer (Case #2+).
+     - **Step 2: Scope In** — Records `scopeInAt` and displays live procedure duration timer vs. scheduled block time (progress bar turns amber at 85%, red if over 100%).
      - **Step 3: Scope Out** — Records `scopeOutAt` and locks Procedure Duration.
-     - **Step 4: Wheels Out** — Opens a fast 1-tap **Case Close / Complication Check** modal (default prominent green button: **"No Complications — Complete Case"**; plus oversized buttons to flag any complication before closing). Upon confirmation, records `wheelsOutAt`, completes the case, and starts a visible **Live Turnover Timer** on the room card until the next case's `Wheels In` (or end of day).
-  3. **Quick Complication Logging (Accessible Anytime During Active Case or at Wheels Out):**
+     - **Step 4: Wheels Out** — Opens a fast 1-tap **Case Close / Complication Check** modal (prominent green **"No Complications — Complete Case"** button plus oversized complication toggles). Records `wheelsOutAt`, completes the case, and starts the **Live Turnover Timer** (with an **End Room Day** / **Reopen** control to stop the turnover timer after the final case).
+     - **Manual Time Keypad (`TimeKeypadModal`):** Every one of the 4 milestones (`Wheels In`, `Scope In`, `Scope Out`, `Wheels Out`) supports a touch keypad to enter an exact 24-hour time instead of tapping live or to edit an already-recorded timestamp mid-case if pressed late.
+  3. **1-Tap Delay Reason Tagging (FCOTS & Long Turnovers):**
+     - Automatically surfaces a contextual 1-tap **Delay Reason** strip when a first case starts late (`FCOTS Late`) or a room turnover exceeds the turnover target (also toggleable anytime via **Tag Delay**).
+     - Pre-seeded delay reasons: `Pre-Op / Patient Late`, `Anesthesia Delay`, `Inpatient Transport`, `Room Turnover / Cleaning`, `Scope / Robot Setup`, `Attending Delay`, `Consent / Paperwork`.
+  4. **Quick Complication Logging (During Active Case or at Wheels Out):**
      - **Pneumothorax** (toggle button)
      - **Significant Bleeding (Nashville Bleeding Scale):**
        - **Grade 3:** Short-term airway isolation ($< 20\text{ min}$) via selective intubation or balloon/bronchial blocker, or forces stopping early.
        - **Grade 4:** Prolonged isolation ($> 20\text{ min}$), new ICU admission, red-cell transfusion, or artery embolization.
-       *(Include concise tooltip/sub-label text directly on the button so staff can verify criteria in 2 seconds.)*
      - **Sedation-Related Adverse Event:** Sub-toggles for **Unplanned Intubation** and **Reversal Agent Used**.
      - **Unplanned Escalation of Care:** Toggle for **Unplanned Hospital Admission / Higher Level of Care**.
-  4. **Same-Day Cancellation / No-Show Logging:**
-     - Dedicated high-visibility button (`Log Same-Day Cancellation / No-Show`) available on the main logger screen.
-     - Opens a 1-tap grid of customizable **Root Cause** buttons (e.g., `Patient No-Show`, `NPO Violation`, `Anticoagulation Not Held`, `Acute Medical Instability`, `Equipment / Room Issue`, `Staffing / Scheduling`) + optional Complexity Tier selection.
-  5. **Safeguards & Quick Corrections:**
-     - `Undo Last Tap` button (visible for accidental triggers) and a compact `Recent Cases Today` drawer allowing timestamp adjustment (time-only, +/- minutes) or retroactive complication flagging for cases logged earlier the same day.
+  5. **Same-Day Cancellation / No-Show Logging:**
+     - Dedicated button (`Log Cancellation / No-Show`) opening a 1-tap grid of customizable **Root Cause** buttons + optional Complexity Tier selection.
+  6. **Safeguards & Quick Corrections:**
+     - `Undo Last Tap` button and `Today (N)` Recent Cases drawer displaying physician, case context, and delay badges, with +/- minute timestamp adjusters and retroactive safety flag toggles.
 
 ---
 
-## 2. Large-Screen "Report Card" Dashboard (`/report-card`)
-Designed for a 1080p/4K wall-mounted display in the bronchoscopy suite huddle area. Must fit cleanly on a `1920x1080` screen **without scrolling**, using high-contrast clinical styling readable from 10 to 15 feet away.
+## 2. Real-Time "Today's Suite Board" (`/live`)
+Live operational wallboard for charge nurses, pre-op, and recovery teams (polls every 5 seconds with live ticking clocks).
 
-- **Header:** Suite Name, Current Date/Time, Reporting Window label (e.g., `Last Week: Mon–Sun` and `Monthly Trend: Rolling 4 Weeks / Current Month`), plus a subtle toggle for display mode (`Auto-Refresh On`).
-- **Metric Cards Layout:** Each metric card must clearly display:
-  1. **Last Week Value** (large hero figure) compared directly against the **Configured Goal** with clear status indicator (`Meeting Goal` green, `Warning` amber, `Needs Attention` red).
-  2. **Monthly Trend** (4-week sparkline / trend bar chart + directional delta comparing Last Week vs. Prior 4-Week Average).
-- **Required Metrics & Exact Calculation Formulas:**
+- **Live Summary Strip:** Active Rooms (`X / Y`), Completed Today, Today's FCOTS, Median Turnover Today, Add-On Cases, and Cancellations.
+- **Per-Room Live Cards:** Room name, live phase badge (`Idle / Ready`, `Wheels In · Prep`, `Scope Active`, `Scope Out · Recovery`, `Turning Over`, `Day Ended`), anonymous case code, complexity tier, case context pills (`IP`/`ICU`, `Add-On`, anesthesia), ticking In-Room and Scope Elapsed clocks, block progress bar, active turnover clock (highlighted red when over goal), delay reason tag, and FCOTS status.
+- **Privacy-First Staff View Toggle:** Defaults to **Public View (Hide Attending)**. Staff can opt into **Staff View (Show Attending)** after verifying the Admin PIN.
+
+---
+
+## 3. Customizable Large-Screen "Report Card" TV Dashboard (`/report-card`)
+Designed for a `1920x1080` wall-mounted display **without scrolling**, strictly excluding all physician names and physician metrics.
+
+- **Header:** Suite Name, Current Date/Time, Reporting Window labels (`Last Week: Mon–Sun` and `Monthly Trend: Rolling 4 Weeks`), Auto-Refresh toggle, optional TV Playlist slide indicator (`Slide 1/2`, Pause/Next), and PIN-protected **Customize** button.
+- **PIN-Protected TV Dashboard Customizer (`DashboardCustomizeDrawer`):**
+  - Requires the same Admin PIN (with no visible default PIN hint on the lock dialog) and persists configuration to `SuiteSettings.dashboardConfigJson`.
+  - **Layout & Widgets:** Move/reorder cards within a row, move cards between Top and Bottom rows, adjust Bottom-row card widths (`Compact`, `Standard`, `Wide`), hide any card, and add optional widgets.
+  - **Visualizations & Display Modes:** Switch KPI trend charts between **Bar**, **Line**, **Area**, or **Numbers Only**; switch Procedure Mix between **Stacked Bar**, **Donut Chart**, and **Horizontal Bars**; toggle Goal Target Lines and 4-Week Delta badges; switch themes (**Daylight**, **Dark TV**, **High-Contrast**); select Hero Timeframe (**Last Week** vs. **Rolling 4-Week**); toggle **Clean Kiosk Header**; set auto-refresh interval (`Off`, `15s`, `30s`, `60s`); or **Reset Defaults**.
+  - **TV Playlist / Auto-Rotation Mode:** Optional automatic rotation (`30s`, `45s`, `60s`, `90s`) cycling between **Slide 1: Weekly Quality Report Card** and **Slide 2: Today's Live Rooms** (strictly embedded with zero physician names).
+- **Available Widgets (7 Core + 3 Optional):**
   1. **First Case On-Time Starts (FCOTS):**
-     $$\text{FCOTS (\%)} = \frac{\text{First cases with } \text{startTime} \le \text{scheduledFirstCaseTime}}{\text{Total first cases}} \times 100$$
-     *(Allow Settings to configure whether FCOTS measures `wheelsInAt` or `scopeInAt`, defaulting to `wheelsInAt` with configurable grace minutes, default `0`.)*
-  2. **Room Turnover Time:**
-     - Elapsed minutes from Case $N$ `wheelsOutAt` to Case $N+1$ `wheelsInAt` within the same room on the same operational day.
-     - Display **Median** (primary, resilient to outliers) and **Mean** minutes, plus monthly trend.
-     - Exclude cross-day gaps and ignore anomalous gaps if a room had an intentional long afternoon gap (configurable cap, e.g., ignore turnovers $> 120\text{ min}$ or mark via "End of Day" button).
-  3. **Procedure Duration (Scope-in to Scope-out vs. Scheduled Block Time):**
-     - Actual duration $= \text{scopeOutAt} - \text{scopeInAt}$ (minutes).
-     - Display **Average Variance vs. Scheduled Block Time** (e.g., `-4.2 min` under block or `+6.5 min` over block) and **% of Cases Completed Within Block Time**, plus monthly trend.
+     $$\text{FCOTS (\%)} = \frac{\text{First cases with } \text{startTime} \le \text{scheduledFirstCaseTime} + \text{grace}}{\text{Total first cases}} \times 100$$
+  2. **Room Turnover Time:** Median (primary) and Mean same-room, same-day `wheelsOutAt` → `wheelsInAt` minutes (excluding cross-day gaps and gaps $> \text{maxTurnoverMinutes}$).
+  3. **Procedure Duration vs. Scheduled Block:** Average signed variance ($\text{scopeOutAt} - \text{scopeInAt} - \text{scheduledBlockMinutes}$) and `% Within Block`.
   4. **Suite Utilization Rate:**
-     $$\text{Utilization (\%)} = \frac{\sum(\text{Room Occupied Time: wheelsIn to wheelsOut}) + \sum(\text{Valid Turnover Time})}{\text{Total Available Operational Minutes across Active Rooms}} \times 100$$
-     *(Only count operational days where at least one room was active, or Monday–Friday per Settings.)*
-  5. **Case Volume & Procedure Mix:**
-     - Last Week total completed cases + Monthly total.
-     - Visual breakdown (horizontal stacked bar or compact bar chart) segmented by **Procedure Complexity** tier.
+     $$\text{Utilization (\%)} = \frac{\sum(\text{Room Occupied: wheelsIn to wheelsOut}) + \sum(\text{Valid Turnover Time})}{\text{Operational Days} \times \text{Active Rooms} \times \text{Daily Operational Minutes}} \times 100$$
+  5. **Case Volume & Procedure Mix:** Last Week and Rolling 4-Week completed volume segmented by Complexity Tier (Stacked Bar / Donut / Horizontal Bars) + weekly volume sparkbar.
   6. **Same-Day Cancellations & No-Shows:**
-     $$\text{Cancellation Rate (\%)} = \frac{\text{Same-Day Cancellations + No-Shows}}{\text{Completed Cases + Same-Day Cancellations + No-Shows}} \times 100$$
-     - Display Last Week rate, Monthly trend, and **Top 3 Root Causes** (ranked horizontal mini-bars).
-  7. **Complication Rates Panel (Grouped Safety Card):**
-     - Calculate each as $(\text{Events} / \text{Completed Cases}) \times 100$ (also display raw count `n` alongside `%` for clinical clarity):
-       - **Pneumothorax Rate**
-       - **Significant Bleeding Rate** (broken out by **Nashville Grade 3** and **Nashville Grade 4**, plus combined total)
-       - **Sedation-Related Adverse Events** (combined rate with breakdown of **Unplanned Intubation** vs. **Reversal Agent Used**)
-       - **Unplanned Escalation of Care** (hospital admission rate)
+     $$\text{Cancellation Rate (\%)} = \frac{\text{Cancellations}}{\text{Completed Cases + Cancellations}} \times 100$$
+     with 4-week trend and **Top 3 Root Causes**.
+  7. **Safety & Complication Rates Panel:** $(\text{Events} / \text{Completed Cases}) \times 100$ alongside raw `n` for Pneumothorax, Significant Bleeding (Nashville Grade 3, Grade 4, combined), Sedation Events (Unplanned Intubation, Reversal Agent, combined), and Unplanned Escalation of Care.
+  8. **Room-by-Room Activity** *(Optional)*: Completed cases and median turnover per procedure room (room-only, zero physicians).
+  9. **4-Week Executive Scorecard** *(Optional)*: Compact side-by-side weekly table of all core operational KPIs.
+  10. **Top Delay Drivers** *(Optional)*: Ranked root causes of late first-case starts and long turnovers with FCOTS vs. Turnover counts.
 
 ---
 
-## 3. Customization & Admin Settings (`/settings`)
-Protected by an optional lightweight local PIN (default `1234`, toggleable) to prevent accidental changes on clinical tablets.
+## 4. Admin Console (`/settings`, `/settings/cases`, `/settings/report`)
+Protected by a local Admin PIN (default `1234`, toggleable). The lock screen must NOT display a descriptive subtitle or default PIN (`1234`) hint, and includes a **Change PIN Code** flow (`POST /api/settings/change-pin`) requiring current PIN verification plus a 4–8 digit new PIN and confirmation.
 
-- **Suite & Operational Configuration:**
-  - Suite Display Name
-  - Manage Rooms (add, rename, activate/deactivate rooms)
-  - Operational Days (e.g., Mon–Fri) and Daily Operational Hours (e.g., `07:30` to `16:30`)
-  - Default First Case Scheduled Start Time (e.g., `08:30`), FCOTS milestone trigger (`Wheels In` vs. `Scope In`), FCOTS grace period (minutes), and max valid turnover gap threshold (minutes)
-- **Metric Goals & Alert Thresholds:**
-  - Editable target (`Green`) and warning (`Amber`) thresholds for every KPI: FCOTS %, Turnover Time (min), Procedure Block Adherence %, Suite Utilization %, Same-Day Cancellation %, and each Complication Rate %.
-- **Procedure Complexity Tiers (CRUD):**
-  - Add, edit, reorder, archive, assign color badge, and set default scheduled block time (minutes).
-  - Pre-seeded defaults:
-    1. `Robot` (75 min)
-    2. `EBUS` (45 min)
-    3. `TBBx` (30 min)
-	4. 'Airway' (15 min)	
-- **Same-Day Cancellation / No-Show Reasons (CRUD):**
-  - Add, edit, reorder, and archive root-cause buttons.
-  - Pre-seeded defaults: `Patient No-Show`, `NPO Violation`, `Anticoagulation Not Held`, `Acute Medical Instability`, `Equipment / Technical Delay`, `Staffing / Room Availability`, `Patient Declined`.
-- **De-Identified Data Export & Demo Seed Controls:**
-  - Export de-identified CSV of case logs, cancellations, and weekly metric summaries for quality committee reviews.
-  - Button to load/reset realistic 5-week de-identified sample data (clearly marked as demo/test utility).
+### 4a. Suite Configuration (`/settings`)
+- **Suite & Operational Configuration:** Suite name, operational days & hours (`07:30`–`16:30`), default FCOTS time (`08:30`), FCOTS milestone (`Wheels In` vs. `Scope In`), grace minutes, max valid turnover cap, and PIN protection toggle.
+- **Metric Goals & Alert Thresholds:** Target (`Green`) and Warning (`Amber`) thresholds for all KPIs and complication rates.
+- **CRUD Managers:**
+  - **Procedure Rooms** (add, rename, reorder, activate/deactivate)
+  - **Attending Physicians** (alphabetical roster; pre-seeded: `Alnijoumi`, `Cohen`, `Debiane`, `Diaz`, `Kapadia`, `Kassab`, `Peralta`, `Simoff`; admin/logger only)
+  - **Procedure Complexity Tiers** (`Robot 75m`, `EBUS 45m`, `TBBx 30m`, `Airway 15m` with hex colors)
+  - **Same-Day Cancellation / No-Show Reasons**
+  - **Start & Turnover Delay Reasons** (with `BOTH` / `FCOTS` / `TURNOVER` category)
+- **Exports, Backup & Reset:**
+  - **De-Identified CSV Exports:** Cases CSV (including `physician`, `patient_class`, `is_add_on`, `anesthesia_type`, `delay_reason`), Cancellations CSV, and Rolling 8-Week KPI Summary CSV.
+  - **One-Click SQLite Backup & Restore:** Download atomic `.db` snapshots (`VACUUM INTO`) and upload/restore `.db` files with SQLite header & schema validation plus automatic pre-restore safety backup.
+  - **Demo Seed Utility:** Load/reset a realistic 5-week de-identified dataset.
+  - **Delete Database & Start Fresh:** `CLEAR_RECORDS` (wipe cases/cancellations, keep suite config) or `FACTORY_RESET` (wipe all tables and re-bootstrap clean defaults), gated behind typed `DELETE` confirmation.
+
+### 4b. Case Log Manager & Physician Room Monitoring (`/settings/cases`)
+- **Cases Tab:** Filter by date range, room, complexity tier, physician, and complications-only; add forgotten/retroactive cases (`CaseEditorModal`) or modify any existing case's room, physician, tier, context pills, delay reason, timestamps, or complications (automatically recomputing room-day case codes, first-case flags, and turnovers).
+- **Physician Room Monitoring Tab (Admin-Only):** Alphabetical summary table across filtered cases showing total cases, rooms worked (with per-room counts), FCOTS %, average block variance, % within block, and complications count.
+- **Cancellations & Database Reset Tabs:** Manage historical cancellations and access database wipe/factory reset controls.
+
+### 4c. Print-Ready Executive PDF Report (`/settings/report`)
+- Clean `@media print` executive report with 1-click **Print / Save as PDF**, selectable date ranges (`Last Week`, `Rolling 4 Weeks`, `Last 90 Days`, `Year to Date`, `Custom`), Core KPIs vs. Targets, Procedure Mix & Room Activity, Case Context Breakdown (`OP`/`IP`/`ICU`, `Add-On`, `Mod Sed`/`MAC`/`GA`), Top Delay Drivers, Cancellations, Clinical Safety & Complication Rates, and an optional toggleable **Admin-Only Physician Summary** section.
 
 ---
 
-# Core Data Model (Reference Schema)
-Use this relational structure (no PHI columns anywhere):
+# Core Data Model (Prisma Schema)
 
 ```prisma
 model Room {
-  id        String   @id @default(cuid())
-  name      String
-  isActive  Boolean  @default(true)
-  sortOrder Int      @default(0)
-  cases     ProcedureCase[]
+  id           String          @id @default(cuid())
+  name         String
+  isActive     Boolean         @default(true)
+  sortOrder    Int             @default(0)
+  dayEndedDate String?         // YYYY-MM-DD when staff explicitly marks End of Day
+  cases        ProcedureCase[]
 }
 
 model ComplexityTier {
-  id                  String   @id @default(cuid())
+  id                  String              @id @default(cuid())
   name                String
   defaultBlockMinutes Int
   colorHex            String
-  isActive            Boolean  @default(true)
-  sortOrder           Int      @default(0)
+  isActive            Boolean             @default(true)
+  sortOrder           Int                 @default(0)
   cases               ProcedureCase[]
   cancellations       CancellationEvent[]
 }
 
 model CancellationReason {
-  id            String   @id @default(cuid())
+  id            String              @id @default(cuid())
   label         String
-  isActive      Boolean  @default(true)
-  sortOrder     Int      @default(0)
+  isActive      Boolean             @default(true)
+  sortOrder     Int                 @default(0)
   cancellations CancellationEvent[]
 }
 
+model Physician {
+  id        String          @id @default(cuid())
+  name      String
+  isActive  Boolean         @default(true)
+  sortOrder Int             @default(0)
+  cases     ProcedureCase[]
+}
+
+model DelayReason {
+  id        String          @id @default(cuid())
+  label     String
+  category  String          @default("BOTH") // "BOTH" | "FCOTS" | "TURNOVER"
+  isActive  Boolean         @default(true)
+  sortOrder Int             @default(0)
+  cases     ProcedureCase[]
+}
+
 model ProcedureCase {
-  id                     String         @id @default(cuid())
-  caseCode               String         // Anonymous daily token e.g. "RM1-001"
-  operationalDate        String         // YYYY-MM-DD (local suite date)
-  roomId                 String
-  room                   Room           @relation(fields: [roomId], references: [id])
-  complexityTierId       String
-  complexityTier         ComplexityTier @relation(fields: [complexityTierId], references: [id])
-  isFirstCaseOfDay       Boolean        @default(false)
-  scheduledStartOverride String?        // Optional HH:mm override for FCOTS
-  scheduledBlockMinutes  Int
-  wheelsInAt             DateTime
-  scopeInAt              DateTime?
-  scopeOutAt             DateTime?
-  wheelsOutAt            DateTime?
-  turnoverMinutes        Float?         // Computed from prior case wheelsOutAt -> this wheelsInAt
-  status                 String         // "IN_ROOM" | "SCOPE_ACTIVE" | "SCOPE_OUT" | "COMPLETED"
-  // Complication flags (structured booleans only — zero free text)
-  complicationPneumothorax      Boolean @default(false)
-  bleedingNashvilleGrade        Int?    // null | 3 | 4
-  sedationUnplannedIntubation   Boolean @default(false)
-  sedationReversalAgentUsed     Boolean @default(false)
-  unplannedEscalationAdmission  Boolean @default(false)
-  createdAt              DateTime       @default(now())
+  id                           String         @id @default(cuid())
+  caseCode                     String         // Anonymous daily token e.g. "RM1-001"
+  operationalDate              String         // YYYY-MM-DD (local suite date)
+  roomId                       String
+  room                         Room           @relation(fields: [roomId], references: [id])
+  complexityTierId             String
+  complexityTier               ComplexityTier @relation(fields: [complexityTierId], references: [id])
+  physicianId                  String?
+  physician                    Physician?     @relation(fields: [physicianId], references: [id])
+  // Case context pills (zero patient PHI)
+  patientClass                 String         @default("OUTPATIENT") // "OUTPATIENT" | "INPATIENT" | "ICU"
+  isAddOn                      Boolean        @default(false)
+  anesthesiaType               String         @default("MOD_SED")    // "MOD_SED" | "MAC" | "GA"
+  // Delay reason tagging for late FCOTS or long turnovers
+  delayReasonId                String?
+  delayReason                  DelayReason?   @relation(fields: [delayReasonId], references: [id])
+  isFirstCaseOfDay             Boolean        @default(false)
+  scheduledStartOverride       String?        // Optional HH:mm override for FCOTS
+  scheduledBlockMinutes        Int
+  wheelsInAt                   DateTime
+  scopeInAt                    DateTime?
+  scopeOutAt                   DateTime?
+  wheelsOutAt                  DateTime?
+  turnoverMinutes              Float?         // Computed from prior case wheelsOutAt -> this wheelsInAt
+  status                       String         // "IN_ROOM" | "SCOPE_ACTIVE" | "SCOPE_OUT" | "COMPLETED"
+  // Complication flags (structured booleans/grades only — zero free text, zero patient PHI)
+  complicationPneumothorax     Boolean        @default(false)
+  bleedingNashvilleGrade       Int?           // null | 3 | 4
+  sedationUnplannedIntubation  Boolean        @default(false)
+  sedationReversalAgentUsed    Boolean        @default(false)
+  unplannedEscalationAdmission Boolean        @default(false)
+  createdAt                    DateTime       @default(now())
+
+  @@index([operationalDate])
+  @@index([roomId, operationalDate])
+  @@index([physicianId])
+  @@index([delayReasonId])
 }
 
 model CancellationEvent {
@@ -188,49 +242,35 @@ model CancellationEvent {
   complexityTierId String?
   complexityTier   ComplexityTier?    @relation(fields: [complexityTierId], references: [id])
   loggedAt         DateTime           @default(now())
+
+  @@index([operationalDate])
 }
 
 model SuiteSettings {
-  id                      Int     @id @default(1)
-  suiteName               String  @default("Bronchoscopy Suite")
-  operationalStartTime    String  @default("07:30")
-  operationalEndTime      String  @default("16:30")
-  operationalDaysJson     String  @default("[1,2,3,4,5]") // Mon-Fri
-  defaultFirstCaseTime    String  @default("07:30")
-  fcotsMilestone          String  @default("WHEELS_IN")   // "WHEELS_IN" | "SCOPE_IN"
-  fcotsGraceMinutes       Int     @default(0)
-  maxTurnoverMinutes      Int     @default(120)
-  adminPin                String? @default("1234")
-  metricGoalsJson         String  // JSON map of target & warning thresholds per KPI
+  id                   Int     @id @default(1)
+  suiteName            String  @default("Bronchoscopy Suite")
+  operationalStartTime String  @default("07:30")
+  operationalEndTime   String  @default("16:30")
+  operationalDaysJson  String  @default("[1,2,3,4,5]") // Mon-Fri (1=Mon..7=Sun)
+  defaultFirstCaseTime String  @default("08:30")
+  fcotsMilestone       String  @default("WHEELS_IN")   // "WHEELS_IN" | "SCOPE_IN"
+  fcotsGraceMinutes    Int     @default(0)
+  maxTurnoverMinutes   Int     @default(120)
+  adminPin             String? @default("1234")
+  metricGoalsJson      String  // JSON map of target & warning thresholds per KPI
+  dashboardConfigJson  String? // JSON layout, visibility, chart styles, and TV playlist config
 }
 ```
 
 ---
 
-# Implementation Milestones
-1. **Scaffold & Schema:** Initialize the Next.js + TypeScript + Tailwind + SQLite/Prisma project, create migrations, and build a realistic 5-week de-identified seed script covering all 7 metric categories (including occasional complications and cancellations so every chart and alert state renders meaningfully).
-2. **Metrics Engine:** Build a pure, well-tested server-side metrics calculation module (`src/lib/metrics.ts`) that computes Last Week aggregates, Monthly rolling trends (weekly buckets), and Goal status comparisons.
-3. **API Routes:** Create clean REST API routes for live case state transitions, cancellations, report-card analytics, settings CRUD, and CSV export. Enforce strict Zod validation rejecting any unexpected fields.
-4. **Build All 3 Views:**
-   - `/logger` (Touch-first tablet dashboard with live timers, state machine, Nashville Grade 3/4 criteria labels, undo/edit-time, and 1-tap cancellations)
-   - `/report-card` (No-scroll 1080p TV wallboard with Last Week vs. Goal cards, Monthly trend sparklines/charts, procedure mix, cancellation root causes, and safety/complication rates)
-   - `/settings` (PIN-protected customization for metric goals, rooms, hours, complexity tiers, cancellation reasons, and CSV export)
-5. **Root Navigation (`/`):** Clean launchpad letting staff immediately open **Live Room Logger (Tablet)**, **TV Report Card**, or **Admin Settings**.
-
----
-
 # Verification & Definition of Done
-Before marking the task complete, execute all of the following checks and fix any failures:
-1. **Zero-PHI Audit:** Verify no database column, API schema, or UI input accepts free-text clinical notes or patient-identifying attributes.
-2. **Unit Tests (`npm test`):** Write and run Vitest tests for `src/lib/metrics.ts` verifying:
-   - FCOTS calculation with exact target match, grace period, late start, and scheduled start override
-   - Room Turnover calculation (median/mean, exclusion of cross-day gaps and gaps exceeding `maxTurnoverMinutes`)
-   - Procedure Duration variance vs. block time
-   - Suite Utilization Rate across multi-room active hours
-   - Cancellation rate denominator (`completed + cancellations`)
-   - Complication rates (Pneumothorax, Nashville Grade 3 vs. Grade 4 bleeding, Sedation events, Unplanned escalation)
-3. **End-to-End Browser Verification (`/browser`):**
-   - Start the dev server with seeded 5-week data.
-   - Verify `/logger` at tablet viewport (`1024x768`): walk through an entire case lifecycle (`Select Complexity` -> `Wheels In` -> `Scope In` -> `Scope Out` -> `Wheels Out` with a Grade 3 bleeding flag), verify Turnover Timer starts, and log a Same-Day Cancellation.
-   - Verify `/report-card` at TV viewport (`1920x1080`): confirm zero horizontal/vertical overflow, clear contrast, Last Week vs. Goal badges, and Monthly trend charts populated accurately.
-   - Verify `/settings`: edit a metric goal, add a custom cancellation reason and complexity tier, and confirm the new buttons immediately appear on `/logger` and thresholds immediately update on `/report-card`.
+1. **Zero-PHI & Privacy Audit:** Verify no database column, API schema (`zod` `.strict()`), or UI input accepts free-text clinical notes or patient-identifying attributes, and verify zero physician data is exposed on `/report-card` or `/api/report-card`.
+2. **Unit Tests (`npm test`):** Run Vitest unit tests (`src/lib/metrics.test.ts` and `src/lib/validation.test.ts`) verifying FCOTS, Room Turnover, Procedure Duration vs. Block, Suite Utilization, Cancellation Rate, Complication Rates, Delay Drivers, Case Context, and strict zero-PHI rejection.
+3. **Typecheck & Build (`npx tsc --noEmit && npm run build`):** Zero TypeScript or Next.js build errors.
+4. **End-to-End Browser Verification:**
+   - `/`: Verify 4 workspace cards including Live Suite Board.
+   - `/logger`: Verify alphabetical physician selector, case context pills, manual time keypad across all 4 milestones, 1-tap delay reason tagging, Room-Locked Tablet Mode + PIN unlock, offline tap queue banner, complications, cancellations, and undo.
+   - `/live`: Verify real-time room status cards, public view hiding attending names, and PIN-gated Staff View toggle.
+   - `/report-card` (`1920x1080`): Verify zero overflow, zero physician names, PIN-protected Customize drawer (reorder, move rows, hide/add widgets including Delay Drivers & Room Activity, chart/mix styles, dark/high-contrast themes, TV Playlist auto-rotation to Live Suite slide, and reset to defaults).
+   - `/settings`, `/settings/cases`, `/settings/report`: Verify clean lock screen (no `1234` hint) + Change PIN flow, Delay Reasons & Physician CRUD, Case Log editing, Physician Room Monitoring tab, SQLite Backup & Restore, Database Reset, and print-ready Executive PDF Report.
