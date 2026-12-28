@@ -497,9 +497,9 @@ export function LiveBoardClient({
                           {active.physicianName}
                         </span>
                       )}
-                      {active.patientClass !== "OUTPATIENT" && (
+                      {active.patientClass === "INPATIENT" && (
                         <span className="px-2 py-0.5 rounded-md bg-indigo-100 text-indigo-900 text-[11px] font-bold">
-                          {active.patientClass === "INPATIENT" ? "IP" : "ICU"}
+                          IP
                         </span>
                       )}
                       {active.isAddOn && (
@@ -512,9 +512,7 @@ export function LiveBoardClient({
                           isDark ? "bg-slate-800 text-slate-300" : "bg-slate-100 text-slate-600"
                         }`}
                       >
-                        {active.anesthesiaType === "MOD_SED"
-                          ? "Mod Sed"
-                          : active.anesthesiaType}
+                        {active.anesthesiaType === "GA" ? "GA" : "Mod Sed"}
                       </span>
                     </div>
 

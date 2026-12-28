@@ -37,6 +37,7 @@ interface TierItem {
   id: string;
   name: string;
   defaultBlockMinutes: number;
+  defaultAnesthesiaType: "MOD_SED" | "GA";
   colorHex: string;
   isActive: boolean;
   sortOrder: number;
@@ -149,6 +150,7 @@ export function SettingsClient() {
   const [newPhysicianName, setNewPhysicianName] = useState("");
   const [newTierName, setNewTierName] = useState("");
   const [newTierMinutes, setNewTierMinutes] = useState(45);
+  const [newTierAnesthesia, setNewTierAnesthesia] = useState<"MOD_SED" | "GA">("MOD_SED");
   const [newTierColor, setNewTierColor] = useState("#059669");
   const [newReasonLabel, setNewReasonLabel] = useState("");
   const [newDelayLabel, setNewDelayLabel] = useState("");
@@ -403,6 +405,7 @@ export function SettingsClient() {
         body: JSON.stringify({
           name: newTierName.trim(),
           defaultBlockMinutes: Number(newTierMinutes),
+          defaultAnesthesiaType: newTierAnesthesia,
           colorHex: newTierColor,
         }),
       });
@@ -410,6 +413,7 @@ export function SettingsClient() {
       if (!res.ok) throw new Error(json.error || "Failed to add complexity tier");
       setNewTierName("");
       setNewTierMinutes(45);
+      setNewTierAnesthesia("MOD_SED");
       notify(`Added complexity tier "${json.name}"`);
       await loadSettings();
     } catch (err) {
@@ -1163,7 +1167,7 @@ export function SettingsClient() {
               Procedure Complexity Tiers
             </h2>
             <p className="text-xs text-slate-500">
-              Configure 1-tap complexity tiers, default scheduled block times, and badge colors.
+              Configure 1-tap complexity tiers, default scheduled block times, default sedation type (Mod Sed or GA), and badge colors.
             </p>
           </div>
 
@@ -1249,6 +1253,30 @@ export function SettingsClient() {
                     />
                     <span className="text-xs font-semibold text-slate-500">min</span>
                   </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <label
+                      htmlFor={`tier-anesthesia-${tier.id}`}
+                      className="text-xs font-semibold text-slate-500"
+                    >
+                      Default:
+                    </label>
+                    <select
+                      id={`tier-anesthesia-${tier.id}`}
+                      value={tier.defaultAnesthesiaType === "GA" ? "GA" : "MOD_SED"}
+                      disabled={saving}
+                      onChange={(e) =>
+                        handleUpdateTier(tier.id, {
+                          defaultAnesthesiaType: e.target.value as "MOD_SED" | "GA",
+                        })
+                      }
+                      aria-label={`${tier.name} default sedation type`}
+                      className="h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-bold text-slate-900"
+                    >
+                      <option value="MOD_SED">Mod Sed</option>
+                      <option value="GA">GA</option>
+                    </select>
+                  </div>
                 </div>
 
                 <button
@@ -1293,6 +1321,18 @@ export function SettingsClient() {
               />
               <span className="text-xs font-semibold text-slate-500">min</span>
             </div>
+            <select
+              id="select-new-tier-anesthesia"
+              value={newTierAnesthesia}
+              onChange={(e) =>
+                setNewTierAnesthesia(e.target.value as "MOD_SED" | "GA")
+              }
+              aria-label="New tier default sedation type"
+              className="h-11 rounded-xl border border-slate-300 bg-white px-3 text-sm font-bold text-slate-900"
+            >
+              <option value="MOD_SED">Mod Sed</option>
+              <option value="GA">GA</option>
+            </select>
             <div className="flex items-center gap-1.5">
               {TIER_COLORS.map((hex) => (
                 <button

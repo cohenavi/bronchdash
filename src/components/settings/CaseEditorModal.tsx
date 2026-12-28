@@ -78,7 +78,8 @@ export function CaseEditorModal({
   );
   const [isAddOn, setIsAddOn] = useState<boolean>(initialCase?.isAddOn ?? false);
   const [anesthesiaType, setAnesthesiaType] = useState<AnesthesiaTypeValue>(
-    initialCase?.anesthesiaType ?? "MOD_SED"
+    initialCase?.anesthesiaType ??
+      (defaultTier?.defaultAnesthesiaType === "GA" ? "GA" : "MOD_SED")
   );
   const [delayReasonId, setDelayReasonId] = useState<string>(
     initialCase?.delayReasonId ?? ""
@@ -128,7 +129,12 @@ export function CaseEditorModal({
     setComplexityTierId(nextTierId);
     if (mode === "create") {
       const found = tiers.find((t) => t.id === nextTierId);
-      if (found) setScheduledBlockMinutes(found.defaultBlockMinutes);
+      if (found) {
+        setScheduledBlockMinutes(found.defaultBlockMinutes);
+        setAnesthesiaType(
+          found.defaultAnesthesiaType === "GA" ? "GA" : "MOD_SED"
+        );
+      }
     }
   };
 

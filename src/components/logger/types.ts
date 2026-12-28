@@ -1,9 +1,13 @@
 import { MetricGoals } from "@/lib/defaults";
 
+export type PatientClassValue = "OUTPATIENT" | "INPATIENT";
+export type AnesthesiaTypeValue = "MOD_SED" | "GA";
+
 export interface ComplexityTierDto {
   id: string;
   name: string;
   defaultBlockMinutes: number;
+  defaultAnesthesiaType: AnesthesiaTypeValue;
   colorHex: string;
   isActive: boolean;
   sortOrder: number;
@@ -30,9 +34,6 @@ export interface DelayReasonDto {
   isActive: boolean;
   sortOrder: number;
 }
-
-export type PatientClassValue = "OUTPATIENT" | "INPATIENT" | "ICU";
-export type AnesthesiaTypeValue = "MOD_SED" | "MAC" | "GA";
 
 export interface ProcedureCaseDto {
   id: string;

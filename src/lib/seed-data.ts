@@ -222,22 +222,14 @@ export async function seedDemoDatabase(
           }
 
           // Case context pills (realistic bronchoscopy suite mix, zero patient PHI)
-          const classRoll = rand();
-          const patientClass =
-            classRoll < 0.72 ? "OUTPATIENT" : classRoll < 0.92 ? "INPATIENT" : "ICU";
-          const isAddOn = patientClass === "ICU" ? rand() < 0.65 : patientClass === "INPATIENT" ? rand() < 0.35 : rand() < 0.08;
+          const patientClass = rand() < 0.72 ? "OUTPATIENT" : "INPATIENT";
+          const isAddOn = patientClass === "INPATIENT" ? rand() < 0.42 : rand() < 0.08;
           const anesthesiaType =
-            tier.name === "Robot"
+            tier.defaultAnesthesiaType === "GA"
               ? "GA"
-              : tier.name === "EBUS"
-                ? rand() < 0.65
-                  ? "GA"
-                  : "MAC"
-                : rand() < 0.55
-                  ? "MOD_SED"
-                  : rand() < 0.85
-                    ? "MAC"
-                    : "GA";
+              : rand() < 0.8
+                ? "MOD_SED"
+                : "GA";
 
           // Assign delay reason when FCOTS is late or turnover exceeds 20m goal
           let delayReasonId: string | null = null;

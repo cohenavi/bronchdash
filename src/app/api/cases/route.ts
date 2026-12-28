@@ -112,7 +112,7 @@ export async function POST(request: Request) {
       physicianId: physicianId ?? null,
       patientClass: patientClass ?? "OUTPATIENT",
       isAddOn: isAddOn ?? false,
-      anesthesiaType: anesthesiaType ?? "MOD_SED",
+      anesthesiaType: anesthesiaType ?? tier.defaultAnesthesiaType ?? "MOD_SED",
       delayReasonId: delayReasonId ?? null,
       isFirstCaseOfDay,
       scheduledStartOverride: isFirstCaseOfDay ? (scheduledStartOverride ?? null) : null,

@@ -369,9 +369,9 @@ export function ExecutiveReportClient() {
 
               <div>
                 <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-500 mb-2.5">
-                  3. Case Context Breakdown (OP/IP/ICU · Add-On · Anesthesia)
+                  3. Case Context Breakdown (OP/IP · Add-On · Sedation)
                 </h3>
-                <div className="grid grid-cols-3 gap-2 mb-3">
+                <div className="grid grid-cols-2 gap-2 mb-3">
                   <div className="rounded-xl border border-slate-200 p-2.5 text-center">
                     <div className="text-[10px] font-bold uppercase text-slate-500">
                       Outpatient
@@ -394,17 +394,6 @@ export function ExecutiveReportClient() {
                       {data.metrics.caseContext.inpatientPercent}%
                     </div>
                   </div>
-                  <div className="rounded-xl border border-slate-200 p-2.5 text-center">
-                    <div className="text-[10px] font-bold uppercase text-slate-500">
-                      ICU
-                    </div>
-                    <div className="text-lg font-extrabold tabular-nums">
-                      {data.metrics.caseContext.icuCount}
-                    </div>
-                    <div className="text-[11px] text-slate-500">
-                      {data.metrics.caseContext.icuPercent}%
-                    </div>
-                  </div>
                 </div>
                 <div className="rounded-xl border border-slate-200 p-3 text-xs space-y-1.5 tabular-nums">
                   <div className="flex justify-between">
@@ -419,13 +408,6 @@ export function ExecutiveReportClient() {
                     <span className="font-bold">
                       {data.metrics.caseContext.modSedCount} (
                       {data.metrics.caseContext.modSedPercent}%)
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="font-semibold text-slate-600">MAC</span>
-                    <span className="font-bold">
-                      {data.metrics.caseContext.macCount} (
-                      {data.metrics.caseContext.macPercent}%)
                     </span>
                   </div>
                   <div className="flex justify-between">

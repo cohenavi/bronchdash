@@ -25,6 +25,7 @@ export async function POST(request: Request) {
     data: {
       name: parsed.data.name,
       defaultBlockMinutes: parsed.data.defaultBlockMinutes,
+      defaultAnesthesiaType: parsed.data.defaultAnesthesiaType ?? "MOD_SED",
       colorHex: parsed.data.colorHex,
       isActive: parsed.data.isActive ?? true,
       sortOrder: parsed.data.sortOrder ?? count,

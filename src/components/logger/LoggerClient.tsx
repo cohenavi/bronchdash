@@ -192,11 +192,18 @@ export function LoggerClient() {
         );
       }
 
-      setSelectedTierId((prev) =>
-        prev && json.complexityTiers.some((t) => t.id === prev)
-          ? prev
-          : json.complexityTiers[0]?.id ?? ""
-      );
+      setSelectedTierId((prev) => {
+        const nextTier =
+          (prev && json.complexityTiers.find((t) => t.id === prev)) ||
+          json.complexityTiers[0] ||
+          null;
+        if (!prev && nextTier) {
+          setSelectedAnesthesiaType(
+            nextTier.defaultAnesthesiaType === "GA" ? "GA" : "MOD_SED"
+          );
+        }
+        return nextTier?.id ?? "";
+      });
       setSelectedPhysicianByRoom((prev) => {
         const next = { ...prev };
         for (const r of json.rooms) {
@@ -302,6 +309,12 @@ export function LoggerClient() {
   const handleSelectTier = (tierId: string) => {
     setSelectedTierId(tierId);
     setBlockOverride(null);
+    const tier = data?.complexityTiers.find((t) => t.id === tierId);
+    if (tier) {
+      setSelectedAnesthesiaType(
+        tier.defaultAnesthesiaType === "GA" ? "GA" : "MOD_SED"
+      );
+    }
   };
 
   const handleSelectRoomPhysician = (physicianId: string | null) => {
@@ -523,7 +536,9 @@ export function LoggerClient() {
       setBlockOverride(null);
       setSelectedPatientClass("OUTPATIENT");
       setSelectedIsAddOn(false);
-      setSelectedAnesthesiaType("MOD_SED");
+      setSelectedAnesthesiaType(
+        selectedTier.defaultAnesthesiaType === "GA" ? "GA" : "MOD_SED"
+      );
       showToast(
         manualIso
           ? `Case ${body.caseCode} started — Wheels In set to ${formatTimeClock(manualIso)}`
@@ -562,6 +577,15 @@ export function LoggerClient() {
   ): Promise<boolean> => {
     const active = currentRoom?.activeCase;
     if (!active || busy) return false;
+    if (
+      action === "SCOPE_IN" &&
+      (!active.patientReadyAt || !active.physicianInRoomAt)
+    ) {
+      const msg = "Record Patient Ready and Physician in Room before Scope In";
+      if (manualIso) setKeypadError(msg);
+      showToast(msg, "error");
+      return false;
+    }
     setBusy(true);
     const capturedIso = manualIso ?? new Date().toISOString();
     const payload: Record<string, unknown> = { action };
@@ -1053,6 +1077,15 @@ export function LoggerClient() {
     : null;
 
   const modalFlagCount = countFlaggedComplications(closeModalFlags);
+  const scopeInUnlocked = Boolean(
+    activeCase?.patientReadyAt && activeCase?.physicianInRoomAt
+  );
+  const missingScopeInPrereqs = activeCase
+    ? [
+        !activeCase.patientReadyAt ? "Patient Ready" : null,
+        !activeCase.physicianInRoomAt ? "Physician in Room" : null,
+      ].filter((v): v is string => Boolean(v))
+    : [];
 
   return (
     <div className="min-h-screen bg-[#f3f6fa] text-slate-900 flex flex-col">
@@ -1482,12 +1515,14 @@ export function LoggerClient() {
                     1. Select Procedure Complexity
                   </h2>
                   <span className="text-xs font-semibold text-slate-500">
-                    1-tap selection · auto-fills block duration
+                    1-tap selection · auto-fills block &amp; sedation
                   </span>
                 </div>
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                   {data.complexityTiers.map((tier) => {
                     const isSelected = selectedTier?.id === tier.id;
+                    const defaultSedLabel =
+                      tier.defaultAnesthesiaType === "GA" ? "GA" : "Mod Sed";
                     return (
                       <button
                         key={tier.id}
@@ -1505,15 +1540,26 @@ export function LoggerClient() {
                             className="w-4 h-4 rounded-full shrink-0 border border-white/40"
                             style={{ backgroundColor: tier.colorHex }}
                           />
-                          <span
-                            className={`text-xs font-mono font-bold px-2 py-0.5 rounded-md tabular-nums ${
-                              isSelected
-                                ? "bg-white/15 text-white"
-                                : "bg-white border border-slate-200 text-slate-700"
-                            }`}
-                          >
-                            {tier.defaultBlockMinutes}m
-                          </span>
+                          <div className="flex items-center gap-1">
+                            <span
+                              className={`text-[11px] font-bold px-1.5 py-0.5 rounded-md ${
+                                isSelected
+                                  ? "bg-teal-400/20 text-teal-200"
+                                  : "bg-teal-50 border border-teal-200 text-teal-800"
+                              }`}
+                            >
+                              {defaultSedLabel}
+                            </span>
+                            <span
+                              className={`text-xs font-mono font-bold px-2 py-0.5 rounded-md tabular-nums ${
+                                isSelected
+                                  ? "bg-white/15 text-white"
+                                  : "bg-white border border-slate-200 text-slate-700"
+                              }`}
+                            >
+                              {tier.defaultBlockMinutes}m
+                            </span>
+                          </div>
                         </div>
                         <div className="mt-3 font-extrabold text-xl tracking-tight leading-none">
                           {tier.name}
@@ -1761,15 +1807,9 @@ export function LoggerClient() {
                         onClick={() => setShowActiveContextPicker((v) => !v)}
                         className="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-900 text-xs font-bold inline-flex items-center gap-1.5"
                       >
-                        {activeCase.patientClass === "INPATIENT"
-                          ? "IP"
-                          : activeCase.patientClass === "ICU"
-                          ? "ICU"
-                          : "OP"}
+                        {activeCase.patientClass === "INPATIENT" ? "IP" : "OP"}
                         {activeCase.isAddOn ? " · Add-On" : ""} ·{" "}
-                        {activeCase.anesthesiaType === "MOD_SED"
-                          ? "Mod Sed"
-                          : activeCase.anesthesiaType}
+                        {activeCase.anesthesiaType === "GA" ? "GA" : "Mod Sed"}
                       </button>
                       <button
                         id="btn-active-delay-toggle"
@@ -2118,7 +2158,7 @@ export function LoggerClient() {
                     done: Boolean(activeCase.scopeInAt),
                     active: activeCase.status === "SCOPE_ACTIVE",
                     actionLabel: activeCase.scopeInAt ? "Edit" : "Set Time",
-                    disabled: busy,
+                    disabled: busy || (!activeCase.scopeInAt && !scopeInUnlocked),
                     onEdit: () => openTimeKeypad("SET_OR_EDIT_SCOPE_IN"),
                   },
                   {
@@ -2166,7 +2206,7 @@ export function LoggerClient() {
                       type="button"
                       disabled={step.disabled}
                       onClick={step.onEdit}
-                      className={`w-full min-h-[36px] px-2.5 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 border transition-colors disabled:opacity-35 ${
+                      className={`w-full min-h-[36px] px-2.5 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 border transition-colors disabled:opacity-35 disabled:cursor-not-allowed ${
                         step.active
                           ? "bg-white/15 hover:bg-white/25 border-white/25 text-white"
                           : step.done
@@ -2226,19 +2266,33 @@ export function LoggerClient() {
                   <button
                     id="btn-step-scope-in"
                     type="button"
-                    disabled={busy}
+                    disabled={busy || !scopeInUnlocked}
                     onClick={() => handleMilestone("SCOPE_IN")}
-                    className="touch-btn flex-1 min-h-[88px] rounded-2xl bg-teal-700 hover:bg-teal-600 text-white px-6 py-5 shadow-md flex items-center justify-between"
+                    className={`touch-btn flex-1 min-h-[88px] rounded-2xl px-6 py-5 shadow-md flex items-center justify-between transition-colors ${
+                      scopeInUnlocked
+                        ? "bg-teal-700 hover:bg-teal-600 text-white"
+                        : "bg-slate-200 border-2 border-slate-300 text-slate-500 cursor-not-allowed shadow-none"
+                    }`}
                   >
                     <div className="text-left">
-                      <div className="text-xs font-bold uppercase tracking-widest text-teal-200">
-                        Step 2 · Begin Procedure
+                      <div
+                        className={`text-xs font-bold uppercase tracking-widest ${
+                          scopeInUnlocked ? "text-teal-200" : "text-amber-700"
+                        }`}
+                      >
+                        {scopeInUnlocked
+                          ? "Step 2 · Begin Procedure"
+                          : `Locked · Tap ${missingScopeInPrereqs.join(" & ")} first`}
                       </div>
                       <div className="text-2xl md:text-3xl font-extrabold tracking-tight">
                         SCOPE IN
                       </div>
                     </div>
-                    <Play className="w-8 h-8 fill-current" />
+                    {scopeInUnlocked ? (
+                      <Play className="w-8 h-8 fill-current" />
+                    ) : (
+                      <Lock className="w-7 h-7 text-slate-400" />
+                    )}
                   </button>
                 )}
 

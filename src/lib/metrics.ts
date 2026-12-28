@@ -98,14 +98,10 @@ export interface CaseContextSummary {
   outpatientPercent: number;
   inpatientCount: number;
   inpatientPercent: number;
-  icuCount: number;
-  icuPercent: number;
   addOnCount: number;
   addOnPercent: number;
   modSedCount: number;
   modSedPercent: number;
-  macCount: number;
-  macPercent: number;
   gaCount: number;
   gaPercent: number;
 }
@@ -473,26 +469,22 @@ export function computeWindowMetrics(
   }
   const wiToReadyMean = computeMean(wiToReadyMins);
 
-  // 5b. Case Context Breakdown (OP/IP/ICU, Add-On, Anesthesia)
+  // 5b. Case Context Breakdown (Outpatient/Inpatient, Add-On, Mod Sed/GA)
   let outpatientCount = 0;
   let inpatientCount = 0;
-  let icuCount = 0;
   let addOnCount = 0;
   let modSedCount = 0;
-  let macCount = 0;
   let gaCount = 0;
 
   for (const c of completedCases) {
     const pClass = c.patientClass ?? "OUTPATIENT";
-    if (pClass === "INPATIENT") inpatientCount++;
-    else if (pClass === "ICU") icuCount++;
+    if (pClass === "INPATIENT" || pClass === "ICU") inpatientCount++;
     else outpatientCount++;
 
     if (c.isAddOn) addOnCount++;
 
     const anes = c.anesthesiaType ?? "MOD_SED";
-    if (anes === "MAC") macCount++;
-    else if (anes === "GA") gaCount++;
+    if (anes === "GA") gaCount++;
     else modSedCount++;
   }
 
@@ -502,14 +494,10 @@ export function computeWindowMetrics(
     outpatientPercent: pct0(outpatientCount),
     inpatientCount,
     inpatientPercent: pct0(inpatientCount),
-    icuCount,
-    icuPercent: pct0(icuCount),
     addOnCount,
     addOnPercent: pct0(addOnCount),
     modSedCount,
     modSedPercent: pct0(modSedCount),
-    macCount,
-    macPercent: pct0(macCount),
     gaCount,
     gaPercent: pct0(gaCount),
   };

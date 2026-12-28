@@ -146,7 +146,7 @@ export function RecentCasesDrawer({
                             </span>
                             {c.patientClass && c.patientClass !== "OUTPATIENT" && (
                               <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-indigo-50 border border-indigo-200 text-indigo-900">
-                                {c.patientClass === "INPATIENT" ? "IP" : "ICU"}
+                                IP
                               </span>
                             )}
                             {c.isAddOn && (
@@ -156,9 +156,7 @@ export function RecentCasesDrawer({
                             )}
                             {c.anesthesiaType && (
                               <span className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-slate-100 text-slate-600">
-                                {c.anesthesiaType === "MOD_SED"
-                                  ? "Mod Sed"
-                                  : c.anesthesiaType}
+                                {c.anesthesiaType === "GA" ? "GA" : "Mod Sed"}
                               </span>
                             )}
                             {c.delayReason && (

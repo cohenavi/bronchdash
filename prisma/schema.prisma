@@ -17,14 +17,15 @@ model Room {
 }
 
 model ComplexityTier {
-  id                  String              @id @default(cuid())
-  name                String
-  defaultBlockMinutes Int
-  colorHex            String
-  isActive            Boolean             @default(true)
-  sortOrder           Int                 @default(0)
-  cases               ProcedureCase[]
-  cancellations       CancellationEvent[]
+  id                    String              @id @default(cuid())
+  name                  String
+  defaultBlockMinutes   Int
+  defaultAnesthesiaType String              @default("MOD_SED") // "MOD_SED" | "GA"
+  colorHex              String
+  isActive              Boolean             @default(true)
+  sortOrder             Int                 @default(0)
+  cases                 ProcedureCase[]
+  cancellations         CancellationEvent[]
 }
 
 model CancellationReason {
@@ -63,9 +64,9 @@ model ProcedureCase {
   physicianId                  String?
   physician                    Physician?     @relation(fields: [physicianId], references: [id])
   // Case context pills (zero patient PHI)
-  patientClass                 String         @default("OUTPATIENT") // "OUTPATIENT" | "INPATIENT" | "ICU"
+  patientClass                 String         @default("OUTPATIENT") // "OUTPATIENT" | "INPATIENT"
   isAddOn                      Boolean        @default(false)
-  anesthesiaType               String         @default("MOD_SED") // "MOD_SED" | "MAC" | "GA"
+  anesthesiaType               String         @default("MOD_SED") // "MOD_SED" | "GA"
   // Delay reason tagging for late FCOTS or long turnovers
   delayReasonId                String?
   delayReason                  DelayReason?   @relation(fields: [delayReasonId], references: [id])

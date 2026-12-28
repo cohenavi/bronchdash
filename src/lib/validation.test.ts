@@ -44,12 +44,18 @@ describe("Zero-PHI strict Zod validation", () => {
   it("rejects any unexpected or patient PHI field on updateCaseSchema", () => {
     const base = {
       action: "SET_CONTEXT" as const,
-      patientClass: "ICU" as const,
+      patientClass: "INPATIENT" as const,
       isAddOn: true,
-      anesthesiaType: "MAC" as const,
+      anesthesiaType: "GA" as const,
       delayReasonId: "dr-2",
     };
     expect(updateCaseSchema.safeParse(base).success).toBe(true);
+    expect(
+      updateCaseSchema.safeParse({ ...base, patientClass: "ICU" }).success
+    ).toBe(false);
+    expect(
+      updateCaseSchema.safeParse({ ...base, anesthesiaType: "MAC" }).success
+    ).toBe(false);
     for (const extra of forbiddenPhiFields) {
       expect(updateCaseSchema.safeParse({ ...base, ...extra }).success).toBe(false);
     }
@@ -83,7 +89,7 @@ describe("Zero-PHI strict Zod validation", () => {
       adminUpdateCaseSchema.safeParse({
         scheduledBlockMinutes: 60,
         physicianId: null,
-        patientClass: "ICU",
+        patientClass: "INPATIENT",
         isAddOn: true,
         anesthesiaType: "GA",
       }).success

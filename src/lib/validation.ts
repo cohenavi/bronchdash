@@ -9,8 +9,8 @@ export const operationalDateSchema = z
   .string()
   .regex(DATE_REGEX, "Expected YYYY-MM-DD");
 
-export const patientClassSchema = z.enum(["OUTPATIENT", "INPATIENT", "ICU"]);
-export const anesthesiaTypeSchema = z.enum(["MOD_SED", "MAC", "GA"]);
+export const patientClassSchema = z.enum(["OUTPATIENT", "INPATIENT"]);
+export const anesthesiaTypeSchema = z.enum(["MOD_SED", "GA"]);
 export const delayCategorySchema = z.enum(["BOTH", "FCOTS", "TURNOVER"]);
 
 export const createCaseSchema = z
@@ -140,6 +140,7 @@ export const createComplexityTierSchema = z
   .object({
     name: z.string().trim().min(1).max(40),
     defaultBlockMinutes: z.number().int().min(5).max(360),
+    defaultAnesthesiaType: anesthesiaTypeSchema.optional(),
     colorHex: z.string().regex(HEX_COLOR_REGEX, "Expected #RRGGBB hex color"),
     isActive: z.boolean().optional(),
     sortOrder: z.number().int().min(0).max(999).optional(),
@@ -150,6 +151,7 @@ export const updateComplexityTierSchema = z
   .object({
     name: z.string().trim().min(1).max(40).optional(),
     defaultBlockMinutes: z.number().int().min(5).max(360).optional(),
+    defaultAnesthesiaType: anesthesiaTypeSchema.optional(),
     colorHex: z
       .string()
       .regex(HEX_COLOR_REGEX, "Expected #RRGGBB hex color")

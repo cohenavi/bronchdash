@@ -136,6 +136,12 @@ export async function PATCH(
         { status: 409 }
       );
     }
+    if (!existing.patientReadyAt || !existing.physicianInRoomAt) {
+      return NextResponse.json(
+        { error: "Record Patient Ready and Physician in Room before Scope In" },
+        { status: 409 }
+      );
+    }
     updateData.scopeInAt = body.scopeInAt ? new Date(body.scopeInAt) : now;
     updateData.status = "SCOPE_ACTIVE";
   } else if (body.action === "SCOPE_OUT") {

@@ -34,10 +34,10 @@ export const DEFAULT_ROOMS = [
 ] as const;
 
 export const DEFAULT_COMPLEXITY_TIERS = [
-  { name: "Robot", defaultBlockMinutes: 75, colorHex: "#0284c7", sortOrder: 0 },
-  { name: "EBUS", defaultBlockMinutes: 45, colorHex: "#0d9488", sortOrder: 1 },
-  { name: "TBBx", defaultBlockMinutes: 30, colorHex: "#d97706", sortOrder: 2 },
-  { name: "Airway", defaultBlockMinutes: 15, colorHex: "#475569", sortOrder: 3 },
+  { name: "Robot", defaultBlockMinutes: 75, defaultAnesthesiaType: "GA", colorHex: "#0284c7", sortOrder: 0 },
+  { name: "EBUS", defaultBlockMinutes: 45, defaultAnesthesiaType: "MOD_SED", colorHex: "#0d9488", sortOrder: 1 },
+  { name: "TBBx", defaultBlockMinutes: 30, defaultAnesthesiaType: "MOD_SED", colorHex: "#d97706", sortOrder: 2 },
+  { name: "Airway", defaultBlockMinutes: 15, defaultAnesthesiaType: "MOD_SED", colorHex: "#475569", sortOrder: 3 },
 ] as const;
 
 export const DEFAULT_CANCELLATION_REASONS = [
@@ -74,12 +74,10 @@ export const DEFAULT_DELAY_REASONS = [
 export const PATIENT_CLASS_OPTIONS = [
   { value: "OUTPATIENT", label: "Outpatient", shortLabel: "OP" },
   { value: "INPATIENT", label: "Inpatient", shortLabel: "IP" },
-  { value: "ICU", label: "ICU", shortLabel: "ICU" },
 ] as const;
 
 export const ANESTHESIA_TYPE_OPTIONS = [
   { value: "MOD_SED", label: "Mod Sed", shortLabel: "Mod Sed" },
-  { value: "MAC", label: "MAC", shortLabel: "MAC" },
   { value: "GA", label: "General (GA)", shortLabel: "GA" },
 ] as const;
 
