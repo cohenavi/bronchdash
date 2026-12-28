@@ -18,6 +18,35 @@ BronchDash is a full-stack, locally persisted, **zero-PHI** web application for 
 
 ---
 
+## Screenshots
+
+### TV Report Card (`/report-card` — 1080p Wallboard)
+Zero-scroll wallboard with Last Week KPIs vs. goals, 4-week rolling trends, procedure mix, Top 3 cancellation root causes, safety rates, PIN-protected customization, and TV Playlist auto-rotation.
+
+![BronchDash TV Report Card](docs/screenshots/report-card.png)
+
+### Live Room Logger (`/logger` — Tablet Interface)
+Gloved-hand room logger with 1-tap milestone buttons, touch time keypad on all 4 milestones, case context pills, contextual 1-tap delay reason tagging, attending selection, room-locked tablet mode, and offline tap queue.
+
+![BronchDash Live Room Logger](docs/screenshots/logger.png)
+
+### Today's Live Suite Board (`/live` — Real-Time Wallboard)
+Real-time charge nurse and pre-op status board showing each room's live phase, ticking elapsed vs. block progress, active turnover clocks, and public/staff view privacy toggle.
+
+![BronchDash Today's Live Suite Board](docs/screenshots/live-board.png)
+
+### Executive Quality & Ops Report (`/settings/report` — Print / PDF)
+Print-ready committee report with selectable date ranges, operational KPIs, procedure mix, case context breakdown, delay drivers, cancellations, clinical safety rates, and optional admin-only physician summary.
+
+![BronchDash Executive PDF Report](docs/screenshots/executive-report.png)
+
+### Suite Launchpad (`/`)
+Live suite summary and 1-tap entry to all four workspaces.
+
+![BronchDash Suite Launchpad](docs/screenshots/launchpad.png)
+
+---
+
 ## Quick Deployment with Docker Compose (Recommended)
 
 ### Option A: Build & Run Locally from Source (100% Air-Gap / Self-Contained)
