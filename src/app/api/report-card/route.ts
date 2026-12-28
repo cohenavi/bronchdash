@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { isAdminAuthorized } from "@/lib/api-utils";
+import { parseDashboardConfig } from "@/lib/dashboard-config";
 import { ensureSuiteBootstrap, prisma } from "@/lib/db";
 import { parseMetricGoals, parseOperationalDays } from "@/lib/defaults";
 import { buildReportCard } from "@/lib/metrics";
@@ -20,26 +22,32 @@ export async function GET(request: Request) {
   const earliestDate = windows[0].startDate;
   const latestDate = windows[windows.length - 1].endDate;
 
-  const [settings, activeRooms, tiers, cases, cancellations] = await Promise.all([
-    prisma.suiteSettings.findUniqueOrThrow({ where: { id: 1 } }),
-    prisma.room.findMany({ where: { isActive: true } }),
-    prisma.complexityTier.findMany({
-      orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
-    }),
-    prisma.procedureCase.findMany({
-      where: {
-        operationalDate: { gte: earliestDate, lte: latestDate },
-        status: "COMPLETED",
-      },
-      orderBy: [{ wheelsInAt: "asc" }],
-    }),
-    prisma.cancellationEvent.findMany({
-      where: {
-        operationalDate: { gte: earliestDate, lte: latestDate },
-      },
-      include: { reason: true },
-    }),
-  ]);
+  // NOTE: Physician data is intentionally excluded from /api/report-card and the TV Dashboard.
+  const [auth, settings, activeRooms, tiers, cases, cancellations] =
+    await Promise.all([
+      isAdminAuthorized(),
+      prisma.suiteSettings.findUniqueOrThrow({ where: { id: 1 } }),
+      prisma.room.findMany({
+        where: { isActive: true },
+        orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+      }),
+      prisma.complexityTier.findMany({
+        orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+      }),
+      prisma.procedureCase.findMany({
+        where: {
+          operationalDate: { gte: earliestDate, lte: latestDate },
+          status: "COMPLETED",
+        },
+        orderBy: [{ wheelsInAt: "asc" }],
+      }),
+      prisma.cancellationEvent.findMany({
+        where: {
+          operationalDate: { gte: earliestDate, lte: latestDate },
+        },
+        include: { reason: true },
+      }),
+    ]);
 
   const payload = buildReportCard(
     cases,
@@ -64,10 +72,19 @@ export async function GET(request: Request) {
       activeRoomCount: Math.max(1, activeRooms.length),
       metricGoals: parseMetricGoals(settings.metricGoalsJson),
       complexityTiers: tiers,
+      rooms: activeRooms.map((r) => ({ id: r.id, name: r.name })),
     }
   );
 
-  return NextResponse.json(payload, {
-    headers: { "Cache-Control": "no-store" },
-  });
+  return NextResponse.json(
+    {
+      ...payload,
+      dashboardConfig: parseDashboardConfig(settings.dashboardConfigJson),
+      adminAuthorized: auth.authorized,
+      pinEnabled: auth.pinEnabled,
+    },
+    {
+      headers: { "Cache-Control": "no-store" },
+    }
+  );
 }

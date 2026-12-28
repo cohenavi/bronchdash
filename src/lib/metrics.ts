@@ -60,6 +60,7 @@ export interface MetricsConfig {
   activeRoomCount: number;
   metricGoals: MetricGoals;
   complexityTiers: TierMeta[];
+  rooms?: Array<{ id: string; name: string }>;
 }
 
 export interface ProcedureMixItem {
@@ -170,6 +171,15 @@ export interface TrendPoint {
   completedCases: number;
 }
 
+export interface RoomThroughputItem {
+  roomId: string;
+  roomName: string;
+  lastWeekCases: number;
+  monthlyCases: number;
+  lastWeekTurnoverMedian: number | null;
+  monthlyTurnoverMedian: number | null;
+}
+
 export interface ReportCardPayload {
   generatedAt: string;
   suiteName: string;
@@ -184,6 +194,7 @@ export interface ReportCardPayload {
   lastWeek: WindowMetrics;
   monthly: WindowMetrics;
   weeklyTrend: TrendPoint[];
+  roomBreakdown: RoomThroughputItem[];
   deltasVsMonthlyAvg: {
     fcotsPercent: number | null;
     turnoverMedian: number | null;
@@ -633,6 +644,37 @@ export function buildReportCard(
     completedCases: wm.completedCases,
   }));
 
+  const completedInMonth = cases.filter(
+    (c) =>
+      c.status === "COMPLETED" &&
+      c.operationalDate >= monthlyStart &&
+      c.operationalDate <= monthlyEnd
+  );
+  const completedInLastWeek = completedInMonth.filter(
+    (c) =>
+      c.operationalDate >= lastWeekWindow.startDate &&
+      c.operationalDate <= lastWeekWindow.endDate
+  );
+
+  const roomBreakdown: RoomThroughputItem[] = (config.rooms ?? []).map((room) => {
+    const lwCases = completedInLastWeek.filter((c) => c.roomId === room.id);
+    const moCases = completedInMonth.filter((c) => c.roomId === room.id);
+    const lwTurn = computeMedian(
+      extractValidTurnovers(lwCases, config.maxTurnoverMinutes).validGaps
+    );
+    const moTurn = computeMedian(
+      extractValidTurnovers(moCases, config.maxTurnoverMinutes).validGaps
+    );
+    return {
+      roomId: room.id,
+      roomName: room.name,
+      lastWeekCases: lwCases.length,
+      monthlyCases: moCases.length,
+      lastWeekTurnoverMedian: lwTurn !== null ? round1(lwTurn) : null,
+      monthlyTurnoverMedian: moTurn !== null ? round1(moTurn) : null,
+    };
+  });
+
   return {
     generatedAt: new Date().toISOString(),
     suiteName,
@@ -647,6 +689,7 @@ export function buildReportCard(
     lastWeek,
     monthly,
     weeklyTrend,
+    roomBreakdown,
     deltasVsMonthlyAvg: {
       fcotsPercent: calcDeltaVsAvg(
         lastWeek.fcots.ratePercent,

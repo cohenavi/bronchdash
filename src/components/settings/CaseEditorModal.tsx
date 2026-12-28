@@ -6,6 +6,7 @@ import { ComplicationsGrid } from "@/components/logger/ComplicationsGrid";
 import {
   ComplicationFlags,
   ComplexityTierDto,
+  PhysicianDto,
   ProcedureCaseDto,
 } from "@/components/logger/types";
 
@@ -20,6 +21,7 @@ interface CaseEditorModalProps {
   initialCase: ProcedureCaseDto | null;
   rooms: RoomOption[];
   tiers: ComplexityTierDto[];
+  physicians: PhysicianDto[];
   defaultDate: string;
   onClose: () => void;
   onSaved: (saved: ProcedureCaseDto, mode: "create" | "edit") => Promise<void>;
@@ -45,6 +47,7 @@ export function CaseEditorModal({
   initialCase,
   rooms,
   tiers,
+  physicians,
   defaultDate,
   onClose,
   onSaved,
@@ -60,6 +63,9 @@ export function CaseEditorModal({
   );
   const [complexityTierId, setComplexityTierId] = useState(
     initialCase?.complexityTierId ?? defaultTier?.id ?? ""
+  );
+  const [physicianId, setPhysicianId] = useState(
+    initialCase?.physicianId ?? ""
   );
   const [scheduledBlockMinutes, setScheduledBlockMinutes] = useState(
     initialCase?.scheduledBlockMinutes ?? defaultTier?.defaultBlockMinutes ?? 45
@@ -128,6 +134,7 @@ export function CaseEditorModal({
       operationalDate,
       roomId,
       complexityTierId,
+      physicianId: physicianId || null,
       scheduledBlockMinutes: Number(scheduledBlockMinutes),
       scheduledStartOverride: scheduledStartOverride || null,
       wheelsInAt: wheelsInIso,
@@ -207,7 +214,7 @@ export function CaseEditorModal({
           )}
 
           {/* Core Case Details */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-4">
             <div>
               <label
                 htmlFor="editor-date"
@@ -249,6 +256,29 @@ export function CaseEditorModal({
 
             <div>
               <label
+                htmlFor="editor-physician"
+                className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5"
+              >
+                Physician
+              </label>
+              <select
+                id="editor-physician"
+                value={physicianId}
+                onChange={(e) => setPhysicianId(e.target.value)}
+                className="w-full h-11 rounded-xl border border-slate-300 px-3 text-sm font-bold bg-white text-slate-900"
+              >
+                <option value="">Unassigned</option>
+                {physicians.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                    {p.isActive ? "" : " (Archived)"}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label
                 htmlFor="editor-tier"
                 className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5"
               >
@@ -273,7 +303,7 @@ export function CaseEditorModal({
                 htmlFor="editor-block-minutes"
                 className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5"
               >
-                Scheduled Block (min)
+                Block (min)
               </label>
               <input
                 id="editor-block-minutes"

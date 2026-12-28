@@ -41,6 +41,7 @@ export async function POST(request: Request) {
     prisma.room.deleteMany(),
     prisma.complexityTier.deleteMany(),
     prisma.cancellationReason.deleteMany(),
+    prisma.physician.deleteMany(),
     prisma.suiteSettings.deleteMany(),
   ]);
 

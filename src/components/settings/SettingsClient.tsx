@@ -47,6 +47,13 @@ interface ReasonItem {
   sortOrder: number;
 }
 
+interface PhysicianItem {
+  id: string;
+  name: string;
+  isActive: boolean;
+  sortOrder: number;
+}
+
 interface SettingsPayload {
   authorized: boolean;
   pinEnabled: boolean;
@@ -65,6 +72,7 @@ interface SettingsPayload {
   rooms: RoomItem[];
   complexityTiers: TierItem[];
   cancellationReasons: ReasonItem[];
+  physicians: PhysicianItem[];
 }
 
 const WEEKDAYS = [
@@ -127,6 +135,7 @@ export function SettingsClient() {
 
   // New entity form states
   const [newRoomName, setNewRoomName] = useState("");
+  const [newPhysicianName, setNewPhysicianName] = useState("");
   const [newTierName, setNewTierName] = useState("");
   const [newTierMinutes, setNewTierMinutes] = useState(45);
   const [newTierColor, setNewTierColor] = useState("#059669");
@@ -270,6 +279,50 @@ export function SettingsClient() {
       });
       if (!res.ok) throw new Error("Failed to update room");
       notify("Room updated");
+      await loadSettings();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Update failed", "error");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // Physicians CRUD (alphabetical)
+  const handleAddPhysician = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newPhysicianName.trim()) return;
+    setSaving(true);
+    try {
+      const res = await fetch("/api/physicians", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: newPhysicianName.trim() }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Failed to add physician");
+      setNewPhysicianName("");
+      notify(`Added physician "${json.name}"`);
+      await loadSettings();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Error adding physician", "error");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleUpdatePhysician = async (
+    id: string,
+    patch: Partial<PhysicianItem>
+  ) => {
+    setSaving(true);
+    try {
+      const res = await fetch(`/api/physicians/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(patch),
+      });
+      if (!res.ok) throw new Error("Failed to update physician");
+      notify("Physician updated");
       await loadSettings();
     } catch (err) {
       notify(err instanceof Error ? err.message : "Update failed", "error");
@@ -948,6 +1001,87 @@ export function SettingsClient() {
             >
               <Plus className="w-4 h-4" />
               Add Room
+            </button>
+          </form>
+        </section>
+
+        {/* 3b. Attending Physicians (CRUD — Alphabetical, Excluded from TV Dashboard) */}
+        <section
+          id="settings-physicians-section"
+          className="bg-white rounded-3xl border border-slate-200/90 p-6 shadow-xs space-y-4"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-lg font-extrabold text-slate-900">
+                Attending Physicians (Room Monitoring)
+              </h2>
+              <p className="text-xs text-slate-500">
+                Alphabetical roster shown on the Live Logger and Admin Physician Monitoring tab — not displayed on the TV Report Card.
+              </p>
+            </div>
+            <Link
+              href="/settings/cases"
+              className="text-xs font-bold text-sky-700 hover:text-sky-900 underline"
+            >
+              View Physician Monitoring →
+            </Link>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+            {payload.physicians.map((phy) => (
+              <div
+                key={phy.id}
+                className="flex items-center justify-between gap-2.5 rounded-xl border border-slate-200 px-3.5 py-2 bg-slate-50/60"
+              >
+                <input
+                  type="text"
+                  defaultValue={phy.name}
+                  onBlur={(e) => {
+                    const val = e.target.value.trim();
+                    if (val && val !== phy.name) {
+                      handleUpdatePhysician(phy.id, { name: val });
+                    }
+                  }}
+                  className="h-9 flex-1 min-w-[140px] rounded-lg border border-slate-300 bg-white px-3 text-sm font-bold text-slate-900"
+                />
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() =>
+                    handleUpdatePhysician(phy.id, { isActive: !phy.isActive })
+                  }
+                  className={`h-9 px-3 rounded-lg text-xs font-bold border shrink-0 ${
+                    phy.isActive
+                      ? "bg-emerald-50 border-emerald-300 text-emerald-900"
+                      : "bg-slate-200 border-slate-300 text-slate-600"
+                  }`}
+                >
+                  {phy.isActive ? "Active" : "Archived"}
+                </button>
+              </div>
+            ))}
+          </div>
+
+          <form
+            onSubmit={handleAddPhysician}
+            className="flex flex-wrap gap-2.5 pt-2"
+          >
+            <input
+              id="input-new-physician-name"
+              type="text"
+              placeholder="Add physician last name (auto-sorted alphabetically)"
+              value={newPhysicianName}
+              onChange={(e) => setNewPhysicianName(e.target.value)}
+              className="flex-1 min-w-[240px] h-11 rounded-xl border border-slate-300 px-3.5 text-sm font-semibold"
+            />
+            <button
+              id="btn-add-physician"
+              type="submit"
+              disabled={saving || !newPhysicianName.trim()}
+              className="h-11 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white font-bold text-sm flex items-center gap-1.5"
+            >
+              <Plus className="w-4 h-4" />
+              Add Physician
             </button>
           </form>
         </section>

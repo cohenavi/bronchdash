@@ -16,6 +16,13 @@ export interface CancellationReasonDto {
   sortOrder: number;
 }
 
+export interface PhysicianDto {
+  id: string;
+  name: string;
+  isActive: boolean;
+  sortOrder: number;
+}
+
 export interface ProcedureCaseDto {
   id: string;
   caseCode: string;
@@ -24,6 +31,8 @@ export interface ProcedureCaseDto {
   room: { id: string; name: string };
   complexityTierId: string;
   complexityTier: ComplexityTierDto;
+  physicianId: string | null;
+  physician: PhysicianDto | null;
   isFirstCaseOfDay: boolean;
   scheduledStartOverride: string | null;
   scheduledBlockMinutes: number;
@@ -62,6 +71,7 @@ export interface RoomStateDto {
   nextIsFirstCase: boolean;
   activeCase: ProcedureCaseDto | null;
   lastCompletedAt: string | null;
+  lastPhysicianId: string | null;
 }
 
 export interface LoggerStateDto {
@@ -82,6 +92,7 @@ export interface LoggerStateDto {
   rooms: RoomStateDto[];
   complexityTiers: ComplexityTierDto[];
   cancellationReasons: CancellationReasonDto[];
+  physicians: PhysicianDto[];
   recentCasesToday: ProcedureCaseDto[];
   recentCancellationsToday: CancellationEventDto[];
 }

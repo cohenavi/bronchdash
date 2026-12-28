@@ -50,6 +50,17 @@ export const DEFAULT_CANCELLATION_REASONS = [
   { label: "Patient Declined", sortOrder: 6 },
 ] as const;
 
+export const DEFAULT_PHYSICIANS = [
+  { name: "Alnijoumi", sortOrder: 0 },
+  { name: "Cohen", sortOrder: 1 },
+  { name: "Debiane", sortOrder: 2 },
+  { name: "Diaz", sortOrder: 3 },
+  { name: "Kapadia", sortOrder: 4 },
+  { name: "Kassab", sortOrder: 5 },
+  { name: "Peralta", sortOrder: 6 },
+  { name: "Simoff", sortOrder: 7 },
+] as const;
+
 export const DEFAULT_SUITE_SETTINGS = {
   id: 1,
   suiteName: "Bronchoscopy Suite",
@@ -62,6 +73,7 @@ export const DEFAULT_SUITE_SETTINGS = {
   maxTurnoverMinutes: 120,
   adminPin: "1234",
   metricGoalsJson: JSON.stringify(DEFAULT_METRIC_GOALS),
+  dashboardConfigJson: null as string | null,
 };
 
 export function parseMetricGoals(json: string | null | undefined): MetricGoals {

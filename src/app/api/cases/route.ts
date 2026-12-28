@@ -18,6 +18,7 @@ export async function POST(request: Request) {
   const {
     roomId,
     complexityTierId,
+    physicianId,
     scheduledBlockMinutes,
     scheduledStartOverride,
     operationalDate: dateInput,
@@ -34,6 +35,15 @@ export async function POST(request: Request) {
   }
   if (!tier) {
     return NextResponse.json({ error: "Complexity tier not found" }, { status: 404 });
+  }
+
+  if (physicianId) {
+    const physician = await prisma.physician.findUnique({
+      where: { id: physicianId },
+    });
+    if (!physician) {
+      return NextResponse.json({ error: "Physician not found" }, { status: 404 });
+    }
   }
 
   const wheelsInAt = wheelsInInput ? new Date(wheelsInInput) : new Date();
@@ -86,6 +96,7 @@ export async function POST(request: Request) {
       operationalDate,
       roomId,
       complexityTierId,
+      physicianId: physicianId ?? null,
       isFirstCaseOfDay,
       scheduledStartOverride: isFirstCaseOfDay ? (scheduledStartOverride ?? null) : null,
       scheduledBlockMinutes: scheduledBlockMinutes ?? tier.defaultBlockMinutes,
@@ -93,7 +104,7 @@ export async function POST(request: Request) {
       turnoverMinutes,
       status: "IN_ROOM",
     },
-    include: { room: true, complexityTier: true },
+    include: { room: true, complexityTier: true, physician: true },
   });
 
   return NextResponse.json(created, { status: 201 });

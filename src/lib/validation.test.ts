@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { DEFAULT_DASHBOARD_CONFIG } from "./dashboard-config";
 import {
   adminCreateCaseSchema,
   adminResetDatabaseSchema,
@@ -6,6 +7,8 @@ import {
   changePinSchema,
   createCancellationSchema,
   createCaseSchema,
+  createPhysicianSchema,
+  dashboardConfigSchema,
   updateCaseSchema,
 } from "./validation";
 
@@ -17,29 +20,27 @@ describe("Zero-PHI strict Zod validation", () => {
     { age: 64 },
     { sex: "F" },
     { address: "123 Main St" },
-    { physicianName: "Dr. Smith" },
-    { staffId: "RN-442" },
     { notes: "Patient had mild hypoxia" },
     { clinicalNotes: "Right upper lobe biopsy" },
   ];
 
-  it("rejects any unexpected or PHI field on createCaseSchema", () => {
-    const base = { roomId: "rm1", complexityTierId: "ebus" };
+  it("rejects any unexpected or patient PHI field on createCaseSchema while accepting physicianId", () => {
+    const base = { roomId: "rm1", complexityTierId: "ebus", physicianId: "phy-1" };
     expect(createCaseSchema.safeParse(base).success).toBe(true);
     for (const extra of forbiddenPhiFields) {
       expect(createCaseSchema.safeParse({ ...base, ...extra }).success).toBe(false);
     }
   });
 
-  it("rejects any unexpected or PHI field on updateCaseSchema", () => {
-    const base = { action: "WHEELS_OUT", bleedingNashvilleGrade: 3 };
+  it("rejects any unexpected or patient PHI field on updateCaseSchema", () => {
+    const base = { action: "WHEELS_OUT", bleedingNashvilleGrade: 3, physicianId: "phy-1" };
     expect(updateCaseSchema.safeParse(base).success).toBe(true);
     for (const extra of forbiddenPhiFields) {
       expect(updateCaseSchema.safeParse({ ...base, ...extra }).success).toBe(false);
     }
   });
 
-  it("rejects any unexpected or PHI field on createCancellationSchema", () => {
+  it("rejects any unexpected or patient PHI field on createCancellationSchema", () => {
     const base = { reasonId: "r1" };
     expect(createCancellationSchema.safeParse(base).success).toBe(true);
     for (const extra of forbiddenPhiFields) {
@@ -49,18 +50,21 @@ describe("Zero-PHI strict Zod validation", () => {
     }
   });
 
-  it("rejects any unexpected or PHI field on admin case create/update, changePin, and reset schemas", () => {
+  it("validates physician CRUD, dashboard config, changePin, and admin case schemas strictly", () => {
     const validCreate = {
       operationalDate: "2026-12-20",
       roomId: "rm1",
       complexityTierId: "ebus",
+      physicianId: "phy-cohen",
       scheduledBlockMinutes: 45,
       wheelsInAt: "2026-12-20T08:30:00.000Z",
     };
     expect(adminCreateCaseSchema.safeParse(validCreate).success).toBe(true);
     expect(
-      adminUpdateCaseSchema.safeParse({ scheduledBlockMinutes: 60 }).success
+      adminUpdateCaseSchema.safeParse({ scheduledBlockMinutes: 60, physicianId: null }).success
     ).toBe(true);
+    expect(createPhysicianSchema.safeParse({ name: "Cohen" }).success).toBe(true);
+    expect(dashboardConfigSchema.safeParse(DEFAULT_DASHBOARD_CONFIG).success).toBe(true);
     expect(
       changePinSchema.safeParse({ currentPin: "1234", newPin: "5678" }).success
     ).toBe(true);

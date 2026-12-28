@@ -39,7 +39,7 @@ export async function GET(request: Request) {
 
   if (type === "cases") {
     const cases = await prisma.procedureCase.findMany({
-      include: { room: true, complexityTier: true },
+      include: { room: true, complexityTier: true, physician: true },
       orderBy: [{ operationalDate: "desc" }, { wheelsInAt: "asc" }],
     });
 
@@ -47,6 +47,7 @@ export async function GET(request: Request) {
       "case_code",
       "operational_date",
       "room",
+      "physician",
       "complexity_tier",
       "status",
       "is_first_case",
@@ -83,6 +84,7 @@ export async function GET(request: Request) {
         c.caseCode,
         c.operationalDate,
         c.room.name,
+        c.physician?.name ?? "",
         c.complexityTier.name,
         c.status,
         c.isFirstCaseOfDay,

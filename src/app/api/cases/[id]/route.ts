@@ -75,6 +75,17 @@ export async function PATCH(
     }
     updateData.complexityTierId = body.complexityTierId;
   }
+  if (body.physicianId !== undefined) {
+    if (body.physicianId !== null) {
+      const physician = await prisma.physician.findUnique({
+        where: { id: body.physicianId },
+      });
+      if (!physician) {
+        return NextResponse.json({ error: "Physician not found" }, { status: 404 });
+      }
+    }
+    updateData.physicianId = body.physicianId;
+  }
   if (body.scheduledBlockMinutes !== undefined) {
     updateData.scheduledBlockMinutes = body.scheduledBlockMinutes;
   }
@@ -203,7 +214,7 @@ export async function PATCH(
 
   const updated = await prisma.procedureCase.findUniqueOrThrow({
     where: { id },
-    include: { room: true, complexityTier: true },
+    include: { room: true, complexityTier: true, physician: true },
   });
 
   return NextResponse.json(updated);

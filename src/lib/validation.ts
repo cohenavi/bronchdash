@@ -13,6 +13,7 @@ export const createCaseSchema = z
   .object({
     roomId: z.string().min(1).max(64),
     complexityTierId: z.string().min(1).max(64),
+    physicianId: z.string().min(1).max(64).nullable().optional(),
     scheduledBlockMinutes: z.number().int().min(5).max(360).optional(),
     scheduledStartOverride: hhmmSchema.nullable().optional(),
     operationalDate: operationalDateSchema.optional(),
@@ -30,9 +31,11 @@ export const updateCaseSchema = z
         "UNDO_STEP",
         "UPDATE_FLAGS",
         "ADJUST_TIMES",
+        "SET_PHYSICIAN",
       ])
       .optional(),
     complexityTierId: z.string().min(1).max(64).optional(),
+    physicianId: z.string().min(1).max(64).nullable().optional(),
     scheduledBlockMinutes: z.number().int().min(5).max(360).optional(),
     scheduledStartOverride: hhmmSchema.nullable().optional(),
     wheelsInAt: z.string().datetime().optional(),
@@ -78,6 +81,22 @@ export const endRoomDaySchema = z
   .object({
     operationalDate: operationalDateSchema.optional(),
     reopen: z.boolean().optional(),
+  })
+  .strict();
+
+export const createPhysicianSchema = z
+  .object({
+    name: z.string().trim().min(1).max(60),
+    isActive: z.boolean().optional(),
+    sortOrder: z.number().int().min(0).max(999).optional(),
+  })
+  .strict();
+
+export const updatePhysicianSchema = z
+  .object({
+    name: z.string().trim().min(1).max(60).optional(),
+    isActive: z.boolean().optional(),
+    sortOrder: z.number().int().min(0).max(999).optional(),
   })
   .strict();
 
@@ -141,6 +160,45 @@ export const metricGoalsSchema = z
   })
   .strict();
 
+export const dashboardWidgetConfigSchema = z
+  .object({
+    id: z.enum([
+      "fcots",
+      "turnover",
+      "procedureDuration",
+      "utilization",
+      "volumeMix",
+      "cancellations",
+      "complications",
+      "roomThroughput",
+      "weeklyScorecard",
+    ]),
+    visible: z.boolean(),
+    row: z.enum(["top", "bottom"]),
+    order: z.number().int().min(0).max(50),
+    size: z.enum(["compact", "standard", "wide"]),
+    chartStyle: z.enum(["bar", "line", "area", "none"]).optional(),
+    mixStyle: z.enum(["stacked", "donut", "bars"]).optional(),
+  })
+  .strict();
+
+export const dashboardConfigSchema = z
+  .object({
+    theme: z.enum(["light", "dark", "high_contrast"]),
+    primaryTimeframe: z.enum(["last_week", "four_week"]),
+    showGoalLines: z.boolean(),
+    showDeltas: z.boolean(),
+    kioskMode: z.boolean(),
+    refreshSeconds: z.union([
+      z.literal(0),
+      z.literal(15),
+      z.literal(30),
+      z.literal(60),
+    ]),
+    widgets: z.array(dashboardWidgetConfigSchema).min(1).max(20),
+  })
+  .strict();
+
 export const updateSettingsSchema = z
   .object({
     suiteName: z.string().trim().min(1).max(80).optional(),
@@ -157,6 +215,7 @@ export const updateSettingsSchema = z
       .nullable()
       .optional(),
     metricGoals: metricGoalsSchema.optional(),
+    dashboardConfig: dashboardConfigSchema.optional(),
   })
   .strict();
 
@@ -178,6 +237,7 @@ export const adminCreateCaseSchema = z
     operationalDate: operationalDateSchema,
     roomId: z.string().min(1).max(64),
     complexityTierId: z.string().min(1).max(64),
+    physicianId: z.string().min(1).max(64).nullable().optional(),
     scheduledBlockMinutes: z.number().int().min(5).max(360),
     scheduledStartOverride: hhmmSchema.nullable().optional(),
     wheelsInAt: z.string().datetime(),
@@ -200,6 +260,7 @@ export const adminUpdateCaseSchema = z
     operationalDate: operationalDateSchema.optional(),
     roomId: z.string().min(1).max(64).optional(),
     complexityTierId: z.string().min(1).max(64).optional(),
+    physicianId: z.string().min(1).max(64).nullable().optional(),
     scheduledBlockMinutes: z.number().int().min(5).max(360).optional(),
     scheduledStartOverride: hhmmSchema.nullable().optional(),
     wheelsInAt: z.string().datetime().optional(),
@@ -223,4 +284,3 @@ export const adminResetDatabaseSchema = z
     confirm: z.literal("DELETE_ALL"),
   })
   .strict();
-

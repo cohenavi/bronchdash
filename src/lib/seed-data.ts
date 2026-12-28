@@ -1,12 +1,14 @@
 import {
   CancellationReason,
   ComplexityTier,
+  Physician,
   PrismaClient,
   Room,
 } from "@prisma/client";
 import {
   DEFAULT_CANCELLATION_REASONS,
   DEFAULT_COMPLEXITY_TIERS,
+  DEFAULT_PHYSICIANS,
   DEFAULT_ROOMS,
   DEFAULT_SUITE_SETTINGS,
 } from "./defaults";
@@ -41,6 +43,7 @@ export async function seedDemoDatabase(
   await prisma.room.deleteMany();
   await prisma.complexityTier.deleteMany();
   await prisma.cancellationReason.deleteMany();
+  await prisma.physician.deleteMany();
 
   await prisma.suiteSettings.upsert({
     where: { id: 1 },
@@ -61,6 +64,11 @@ export async function seedDemoDatabase(
   const reasons: CancellationReason[] = [];
   for (const cr of DEFAULT_CANCELLATION_REASONS) {
     reasons.push(await prisma.cancellationReason.create({ data: cr }));
+  }
+
+  const physicians: Physician[] = [];
+  for (const p of DEFAULT_PHYSICIANS) {
+    physicians.push(await prisma.physician.create({ data: p }));
   }
 
   const todayStr = formatOperationalDate(referenceDate);
@@ -116,6 +124,9 @@ export async function seedDemoDatabase(
 
       for (let roomIdx = 0; roomIdx < rooms.length; roomIdx++) {
         const room = rooms[roomIdx];
+        // Assign a primary attending physician to this room block for the day
+        const roomDayPhysician =
+          physicians[Math.floor(rand() * physicians.length)];
         // 3 to 4 cases per room per operational day (yields ~45-55 cases/week across 3 rooms)
         const casesInRoom = roomIdx === 2 ? (rand() < 0.55 ? 3 : 2) : rand() < 0.6 ? 4 : 3;
 
@@ -199,6 +210,7 @@ export async function seedDemoDatabase(
               operationalDate: cursor,
               roomId: room.id,
               complexityTierId: tier.id,
+              physicianId: roomDayPhysician.id,
               isFirstCaseOfDay: isFirst,
               scheduledStartOverride: null,
               scheduledBlockMinutes: tier.defaultBlockMinutes,
@@ -251,6 +263,7 @@ export async function seedDemoDatabase(
 
   return {
     rooms: rooms.length,
+    physicians: physicians.length,
     complexityTiers: tiers.length,
     cancellationReasons: reasons.length,
     cases: totalCasesCreated,

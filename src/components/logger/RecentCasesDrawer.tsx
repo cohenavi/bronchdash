@@ -122,6 +122,11 @@ export function RecentCasesDrawer({
                             <span className="text-sm font-semibold text-slate-700">
                               {c.room.name}
                             </span>
+                            {c.physician && (
+                              <span className="text-xs font-bold px-2 py-0.5 rounded-md bg-sky-50 border border-sky-200 text-sky-900">
+                                {c.physician.name}
+                              </span>
+                            )}
                             <span className="text-xs font-semibold px-2 py-0.5 rounded-md bg-slate-100 text-slate-700">
                               {c.complexityTier.name} ({c.scheduledBlockMinutes}m)
                             </span>

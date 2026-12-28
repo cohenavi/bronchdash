@@ -19,6 +19,7 @@ import {
   Square,
   Timer,
   Undo2,
+  UserCheck,
   X,
 } from "lucide-react";
 import { CancellationModal } from "./CancellationModal";
@@ -63,6 +64,10 @@ export function LoggerClient() {
   const [busy, setBusy] = useState(false);
   const [selectedRoomId, setSelectedRoomId] = useState<string>("");
   const [selectedTierId, setSelectedTierId] = useState<string>("");
+  const [selectedPhysicianByRoom, setSelectedPhysicianByRoom] = useState<
+    Record<string, string | null>
+  >({});
+  const [showActivePhysicianPicker, setShowActivePhysicianPicker] = useState(false);
   const [blockOverride, setBlockOverride] = useState<number | null>(null);
   const [showFcotsOverride, setShowFcotsOverride] = useState(false);
   const [fcotsOverrideTime, setFcotsOverrideTime] = useState<string | null>(null);
@@ -112,6 +117,15 @@ export function LoggerClient() {
           ? prev
           : json.complexityTiers[0]?.id ?? ""
       );
+      setSelectedPhysicianByRoom((prev) => {
+        const next = { ...prev };
+        for (const r of json.rooms) {
+          if (next[r.id] === undefined && r.lastPhysicianId) {
+            next[r.id] = r.lastPhysicianId;
+          }
+        }
+        return next;
+      });
     } catch (err) {
       console.error(err);
     } finally {
@@ -143,11 +157,61 @@ export function LoggerClient() {
     [data, selectedTierId]
   );
 
+  const selectedPhysicianId = currentRoom
+    ? selectedPhysicianByRoom[currentRoom.id] ?? null
+    : null;
+
+  const selectedPhysician = useMemo(
+    () => data?.physicians.find((p) => p.id === selectedPhysicianId) ?? null,
+    [data, selectedPhysicianId]
+  );
+
   const effectiveBlockMinutes = blockOverride ?? selectedTier?.defaultBlockMinutes ?? 45;
 
   const handleSelectTier = (tierId: string) => {
     setSelectedTierId(tierId);
     setBlockOverride(null);
+  };
+
+  const handleSelectRoomPhysician = (physicianId: string | null) => {
+    if (!currentRoom) return;
+    setSelectedPhysicianByRoom((prev) => ({
+      ...prev,
+      [currentRoom.id]: physicianId,
+    }));
+  };
+
+  // Update attending physician during an active case
+  const handleSetActivePhysician = async (physicianId: string | null) => {
+    const active = currentRoom?.activeCase;
+    if (!active || busy) return;
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/cases/${active.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "SET_PHYSICIAN", physicianId }),
+      });
+      const body = await res.json();
+      if (!res.ok) throw new Error(body.error || "Could not update physician");
+      setShowActivePhysicianPicker(false);
+      if (currentRoom) {
+        setSelectedPhysicianByRoom((prev) => ({
+          ...prev,
+          [currentRoom.id]: physicianId,
+        }));
+      }
+      showToast(
+        body.physician?.name
+          ? `Physician set to ${body.physician.name} for ${active.caseCode}`
+          : `Cleared physician for ${active.caseCode}`
+      );
+      await fetchState();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Update failed", "error");
+    } finally {
+      setBusy(false);
+    }
   };
 
   // Step 1: Wheels In (Start Case — live or manual exact time)
@@ -160,6 +224,9 @@ export function LoggerClient() {
         complexityTierId: selectedTier.id,
         scheduledBlockMinutes: effectiveBlockMinutes,
       };
+      if (selectedPhysicianId) {
+        payload.physicianId = selectedPhysicianId;
+      }
       if (manualIso) {
         payload.wheelsInAt = manualIso;
       }
@@ -1003,6 +1070,53 @@ export function LoggerClient() {
                 </div>
               </div>
 
+              {/* 3. Attending Physician (1-Tap Alphabetical Selector) */}
+              {data.physicians.length > 0 && (
+                <div>
+                  <div className="flex items-center justify-between mb-2.5">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+                      <UserCheck className="w-4 h-4 text-sky-700" />
+                      3. Attending Physician in {currentRoom.name}
+                    </h3>
+                    <span className="text-xs font-bold text-slate-700">
+                      {selectedPhysician ? selectedPhysician.name : "Optional / Unassigned"}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      id="physician-btn-none"
+                      type="button"
+                      onClick={() => handleSelectRoomPhysician(null)}
+                      className={`min-h-[52px] px-4 rounded-xl border-2 text-sm font-bold transition-colors ${
+                        selectedPhysicianId === null
+                          ? "bg-slate-800 border-slate-800 text-white"
+                          : "bg-white border-slate-200 hover:border-slate-400 text-slate-600"
+                      }`}
+                    >
+                      Unassigned
+                    </button>
+                    {data.physicians.map((phy) => {
+                      const active = selectedPhysicianId === phy.id;
+                      return (
+                        <button
+                          key={phy.id}
+                          id={`physician-btn-${phy.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}
+                          type="button"
+                          onClick={() => handleSelectRoomPhysician(phy.id)}
+                          className={`min-h-[52px] px-4 rounded-xl border-2 text-sm font-bold transition-colors ${
+                            active
+                              ? "bg-sky-700 border-sky-700 text-white shadow-xs"
+                              : "bg-white border-slate-200 hover:border-slate-400 text-slate-900"
+                          }`}
+                        >
+                          {phy.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               {/* Giant Step 1: Wheels In CTA + Manual Time Keypad Option */}
               <div className="pt-2 flex flex-col sm:flex-row gap-3">
                 <button
@@ -1026,7 +1140,10 @@ export function LoggerClient() {
                     </div>
                   </div>
                   <div className="text-right hidden sm:block">
-                    <div className="text-base font-bold">{selectedTier?.name}</div>
+                    <div className="text-base font-bold">
+                      {selectedTier?.name}
+                      {selectedPhysician ? ` · ${selectedPhysician.name}` : ""}
+                    </div>
                     <div className="text-xs text-sky-200 font-mono tabular-nums">
                       Block: {effectiveBlockMinutes} min
                     </div>
@@ -1072,6 +1189,15 @@ export function LoggerClient() {
                       <span className="px-3 py-1 rounded-lg bg-slate-900 text-white text-sm font-bold">
                         {activeCase.complexityTier.name} · {activeCase.scheduledBlockMinutes}m block
                       </span>
+                      <button
+                        id="btn-active-physician-toggle"
+                        type="button"
+                        onClick={() => setShowActivePhysicianPicker((v) => !v)}
+                        className="px-3 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 border border-sky-300 text-sky-900 text-sm font-bold inline-flex items-center gap-1.5"
+                      >
+                        <UserCheck className="w-4 h-4 text-sky-700" />
+                        {activeCase.physician ? activeCase.physician.name : "Assign Physician"}
+                      </button>
                       {liveFcotsResult === "ON_TIME" && (
                         <span className="px-3 py-1 rounded-lg bg-emerald-100 text-emerald-900 border border-emerald-300 text-xs font-bold uppercase">
                           FCOTS On Time
@@ -1134,6 +1260,42 @@ export function LoggerClient() {
                   </div>
                 </div>
               </div>
+
+              {/* Quick 1-Tap Physician Switcher Strip during Active Case */}
+              {showActivePhysicianPicker && data.physicians.length > 0 && (
+                <div className="rounded-2xl bg-sky-50/80 border border-sky-200 p-3.5 flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-bold uppercase tracking-wider text-sky-900 mr-1">
+                    Attending:
+                  </span>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => handleSetActivePhysician(null)}
+                    className={`min-h-[44px] px-3.5 rounded-xl border-2 text-xs font-bold ${
+                      !activeCase.physicianId
+                        ? "bg-slate-900 border-slate-900 text-white"
+                        : "bg-white border-sky-200 text-slate-700"
+                    }`}
+                  >
+                    Unassigned
+                  </button>
+                  {data.physicians.map((phy) => (
+                    <button
+                      key={phy.id}
+                      type="button"
+                      disabled={busy}
+                      onClick={() => handleSetActivePhysician(phy.id)}
+                      className={`min-h-[44px] px-3.5 rounded-xl border-2 text-xs font-bold ${
+                        activeCase.physicianId === phy.id
+                          ? "bg-sky-700 border-sky-700 text-white"
+                          : "bg-white border-sky-200 text-slate-900 hover:bg-sky-100"
+                      }`}
+                    >
+                      {phy.name}
+                    </button>
+                  ))}
+                </div>
+              )}
 
               {/* 4-Step Milestone Timeline Strip with Per-Step Manual Time Edit / Entry */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">

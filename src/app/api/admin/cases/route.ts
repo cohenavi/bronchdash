@@ -9,6 +9,7 @@ import {
   validateChronologicalTimestamps,
 } from "@/lib/case-recompute";
 import { ensureSuiteBootstrap, prisma } from "@/lib/db";
+import { computePhysicianSummary } from "@/lib/physician-metrics";
 import { adminCreateCaseSchema } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
@@ -34,6 +35,7 @@ export async function GET(request: Request) {
   const to = url.searchParams.get("to");
   const roomId = url.searchParams.get("roomId");
   const tierId = url.searchParams.get("tierId");
+  const physicianId = url.searchParams.get("physicianId");
   const complicationsOnly = url.searchParams.get("complicationsOnly") === "true";
 
   const dateFilter: { gte?: string; lte?: string } = {};
@@ -44,6 +46,9 @@ export async function GET(request: Request) {
   if (Object.keys(dateFilter).length > 0) caseWhere.operationalDate = dateFilter;
   if (roomId && roomId !== "ALL") caseWhere.roomId = roomId;
   if (tierId && tierId !== "ALL") caseWhere.complexityTierId = tierId;
+  if (physicianId && physicianId !== "ALL") {
+    caseWhere.physicianId = physicianId === "UNASSIGNED" ? null : physicianId;
+  }
   if (complicationsOnly) {
     caseWhere.OR = [
       { complicationPneumothorax: true },
@@ -64,12 +69,13 @@ export async function GET(request: Request) {
     rooms,
     complexityTiers,
     cancellationReasons,
+    physicians,
     totalCases,
     totalCancellations,
   ] = await Promise.all([
     prisma.procedureCase.findMany({
       where: caseWhere,
-      include: { room: true, complexityTier: true },
+      include: { room: true, complexityTier: true, physician: true },
       orderBy: [{ operationalDate: "desc" }, { wheelsInAt: "desc" }],
       take: 500,
     }),
@@ -86,9 +92,40 @@ export async function GET(request: Request) {
     prisma.cancellationReason.findMany({
       orderBy: [{ sortOrder: "asc" }, { label: "asc" }],
     }),
+    prisma.physician.findMany({
+      orderBy: [{ name: "asc" }],
+    }),
     prisma.procedureCase.count(),
     prisma.cancellationEvent.count(),
   ]);
+
+  const physicianSummary = computePhysicianSummary(
+    cases.map((c) => ({
+      operationalDate: c.operationalDate,
+      physicianId: c.physicianId,
+      physicianName: c.physician?.name ?? null,
+      roomName: c.room.name,
+      isFirstCaseOfDay: c.isFirstCaseOfDay,
+      scheduledStartOverride: c.scheduledStartOverride,
+      scheduledBlockMinutes: c.scheduledBlockMinutes,
+      wheelsInAt: c.wheelsInAt,
+      scopeInAt: c.scopeInAt,
+      scopeOutAt: c.scopeOutAt,
+      status: c.status,
+      complicationPneumothorax: c.complicationPneumothorax,
+      bleedingNashvilleGrade: c.bleedingNashvilleGrade,
+      sedationUnplannedIntubation: c.sedationUnplannedIntubation,
+      sedationReversalAgentUsed: c.sedationReversalAgentUsed,
+      unplannedEscalationAdmission: c.unplannedEscalationAdmission,
+    })),
+    physicians,
+    {
+      defaultFirstCaseTime: settings.defaultFirstCaseTime,
+      fcotsMilestone:
+        settings.fcotsMilestone === "SCOPE_IN" ? "SCOPE_IN" : "WHEELS_IN",
+      fcotsGraceMinutes: settings.fcotsGraceMinutes,
+    }
+  );
 
   return NextResponse.json(
     {
@@ -101,6 +138,8 @@ export async function GET(request: Request) {
       rooms,
       complexityTiers,
       cancellationReasons,
+      physicians,
+      physicianSummary,
       counts: {
         totalCases,
         totalCancellations,
@@ -128,6 +167,14 @@ export async function POST(request: Request) {
   }
   if (!tier) {
     return NextResponse.json({ error: "Complexity tier not found" }, { status: 404 });
+  }
+  if (body.physicianId) {
+    const physician = await prisma.physician.findUnique({
+      where: { id: body.physicianId },
+    });
+    if (!physician) {
+      return NextResponse.json({ error: "Physician not found" }, { status: 404 });
+    }
   }
 
   const wheelsInAt = new Date(body.wheelsInAt);
@@ -168,6 +215,7 @@ export async function POST(request: Request) {
       operationalDate: body.operationalDate,
       roomId: body.roomId,
       complexityTierId: body.complexityTierId,
+      physicianId: body.physicianId ?? null,
       isFirstCaseOfDay: false,
       scheduledStartOverride: body.scheduledStartOverride ?? null,
       scheduledBlockMinutes: body.scheduledBlockMinutes,
@@ -189,7 +237,7 @@ export async function POST(request: Request) {
 
   const hydrated = await prisma.procedureCase.findUniqueOrThrow({
     where: { id: created.id },
-    include: { room: true, complexityTier: true },
+    include: { room: true, complexityTier: true, physician: true },
   });
 
   return NextResponse.json(hydrated, { status: 201 });

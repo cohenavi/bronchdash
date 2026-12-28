@@ -35,6 +35,14 @@ model CancellationReason {
   cancellations CancellationEvent[]
 }
 
+model Physician {
+  id        String          @id @default(cuid())
+  name      String
+  isActive  Boolean         @default(true)
+  sortOrder Int             @default(0)
+  cases     ProcedureCase[]
+}
+
 model ProcedureCase {
   id                           String         @id @default(cuid())
   caseCode                     String         // Anonymous daily token e.g. "RM1-001"
@@ -43,6 +51,8 @@ model ProcedureCase {
   room                         Room           @relation(fields: [roomId], references: [id])
   complexityTierId             String
   complexityTier               ComplexityTier @relation(fields: [complexityTierId], references: [id])
+  physicianId                  String?
+  physician                    Physician?     @relation(fields: [physicianId], references: [id])
   isFirstCaseOfDay             Boolean        @default(false)
   scheduledStartOverride       String?        // Optional HH:mm override for FCOTS
   scheduledBlockMinutes        Int
@@ -52,7 +62,7 @@ model ProcedureCase {
   wheelsOutAt                  DateTime?
   turnoverMinutes              Float?         // Computed from prior case wheelsOutAt -> this wheelsInAt
   status                       String         // "IN_ROOM" | "SCOPE_ACTIVE" | "SCOPE_OUT" | "COMPLETED"
-  // Complication flags (structured booleans/grades only — zero free text, zero PHI)
+  // Complication flags (structured booleans/grades only — zero free text, zero patient PHI)
   complicationPneumothorax     Boolean        @default(false)
   bleedingNashvilleGrade       Int?           // null | 3 | 4
   sedationUnplannedIntubation  Boolean        @default(false)
@@ -62,6 +72,7 @@ model ProcedureCase {
 
   @@index([operationalDate])
   @@index([roomId, operationalDate])
+  @@index([physicianId])
 }
 
 model CancellationEvent {
@@ -88,4 +99,5 @@ model SuiteSettings {
   maxTurnoverMinutes   Int     @default(120)
   adminPin             String? @default("1234")
   metricGoalsJson      String  // JSON map of target & warning thresholds per KPI
+  dashboardConfigJson  String? // JSON layout, visibility, and chart style settings for /report-card
 }

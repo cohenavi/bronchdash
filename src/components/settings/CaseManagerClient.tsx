@@ -13,6 +13,7 @@ import {
   ShieldAlert,
   Tablet,
   Trash2,
+  UserCheck,
 } from "lucide-react";
 import {
   CancellationEventDto,
@@ -20,8 +21,10 @@ import {
   ComplexityTierDto,
   countFlaggedComplications,
   formatTimeClock,
+  PhysicianDto,
   ProcedureCaseDto,
 } from "@/components/logger/types";
+import { PhysicianSummaryRow } from "@/lib/physician-metrics";
 import { CaseEditorModal } from "./CaseEditorModal";
 import { DatabaseResetCard } from "./DatabaseResetCard";
 import { PinGate } from "./PinGate";
@@ -42,6 +45,8 @@ interface AdminCasesResponse {
   rooms?: RoomItem[];
   complexityTiers?: ComplexityTierDto[];
   cancellationReasons?: CancellationReasonDto[];
+  physicians?: PhysicianDto[];
+  physicianSummary?: PhysicianSummaryRow[];
   counts?: {
     totalCases: number;
     totalCancellations: number;
@@ -72,13 +77,16 @@ function calcScopeMinutes(c: ProcedureCaseDto): string {
 export function CaseManagerClient() {
   const [data, setData] = useState<AdminCasesResponse | null>(null);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<"cases" | "cancellations" | "reset">("cases");
+  const [activeTab, setActiveTab] = useState<
+    "cases" | "physicians" | "cancellations" | "reset"
+  >("cases");
 
   // Filters
   const [fromDate, setFromDate] = useState<string>(() => shiftLocalDate(-30));
   const [toDate, setToDate] = useState<string>(() => getLocalTodayStr());
   const [roomFilter, setRoomFilter] = useState("ALL");
   const [tierFilter, setTierFilter] = useState("ALL");
+  const [physicianFilter, setPhysicianFilter] = useState("ALL");
   const [complicationsOnly, setComplicationsOnly] = useState(false);
 
   // Modals / Inline actions
@@ -115,6 +123,7 @@ export function CaseManagerClient() {
       if (toDate) params.set("to", toDate);
       if (roomFilter !== "ALL") params.set("roomId", roomFilter);
       if (tierFilter !== "ALL") params.set("tierId", tierFilter);
+      if (physicianFilter !== "ALL") params.set("physicianId", physicianFilter);
       if (complicationsOnly) params.set("complicationsOnly", "true");
 
       const res = await fetch(`/api/admin/cases?${params.toString()}`, {
@@ -131,7 +140,7 @@ export function CaseManagerClient() {
     } finally {
       setLoading(false);
     }
-  }, [fromDate, toDate, roomFilter, tierFilter, complicationsOnly]);
+  }, [fromDate, toDate, roomFilter, tierFilter, physicianFilter, complicationsOnly]);
 
   useEffect(() => {
     loadData();
@@ -209,6 +218,8 @@ export function CaseManagerClient() {
   const rooms = data.rooms ?? [];
   const tiers = data.complexityTiers ?? [];
   const reasons = data.cancellationReasons ?? [];
+  const physicians = data.physicians ?? [];
+  const physicianSummary = data.physicianSummary ?? [];
   const totalCases = data.counts?.totalCases ?? 0;
   const totalCancellations = data.counts?.totalCancellations ?? 0;
 
@@ -230,11 +241,11 @@ export function CaseManagerClient() {
               <div className="flex items-center gap-2">
                 <ClipboardList className="w-4 h-4 text-teal-400" />
                 <h1 className="text-xl font-extrabold tracking-tight">
-                  Case Log Corrections &amp; Database Management
+                  Case Logs, Physician Monitoring &amp; Database Management
                 </h1>
               </div>
               <p className="text-xs text-slate-400">
-                {data.suiteName} · Fix mistaken entries, add forgotten cases, or reset the local database (Zero PHI)
+                {data.suiteName} · Admin-only view (Physician metrics are excluded from the TV Dashboard)
               </p>
             </div>
           </div>
@@ -302,6 +313,15 @@ export function CaseManagerClient() {
                 {totalCancellations}
               </p>
             </div>
+            <div className="h-10 w-px bg-slate-200" />
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                Active Physicians
+              </p>
+              <p className="text-3xl font-black text-sky-700 tabular-nums">
+                {physicians.filter((p) => p.isActive).length}
+              </p>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
@@ -335,6 +355,19 @@ export function CaseManagerClient() {
             Procedure Cases ({cases.length})
           </button>
           <button
+            id="tab-physician-monitoring"
+            type="button"
+            onClick={() => setActiveTab("physicians")}
+            className={`h-10 px-4 rounded-xl text-sm font-bold flex items-center gap-2 transition-colors ${
+              activeTab === "physicians"
+                ? "bg-sky-700 text-white"
+                : "bg-white border border-sky-200 text-sky-900 hover:bg-sky-50"
+            }`}
+          >
+            <UserCheck className="w-4 h-4" />
+            Physician Room Monitoring ({physicianSummary.length})
+          </button>
+          <button
             id="tab-cancellations"
             type="button"
             onClick={() => setActiveTab("cancellations")}
@@ -362,7 +395,7 @@ export function CaseManagerClient() {
           </button>
         </div>
 
-        {/* Filter Bar (for Cases & Cancellations) */}
+        {/* Filter Bar (for Cases, Physician Monitoring & Cancellations) */}
         {activeTab !== "reset" && (
           <section className="bg-white rounded-2xl border border-slate-200/90 p-4 flex flex-wrap items-end gap-3 shadow-xs">
             <div className="flex flex-wrap gap-1.5 mr-2">
@@ -414,24 +447,46 @@ export function CaseManagerClient() {
               />
             </div>
 
-            {activeTab === "cases" && (
-              <div>
-                <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">
-                  Room
-                </label>
-                <select
-                  value={roomFilter}
-                  onChange={(e) => setRoomFilter(e.target.value)}
-                  className="h-10 rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold"
-                >
-                  <option value="ALL">All Rooms</option>
-                  {rooms.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {r.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
+            {(activeTab === "cases" || activeTab === "physicians") && (
+              <>
+                <div>
+                  <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">
+                    Room
+                  </label>
+                  <select
+                    value={roomFilter}
+                    onChange={(e) => setRoomFilter(e.target.value)}
+                    className="h-10 rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold"
+                  >
+                    <option value="ALL">All Rooms</option>
+                    {rooms.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold uppercase text-slate-500 mb-1">
+                    Physician
+                  </label>
+                  <select
+                    id="filter-physician"
+                    value={physicianFilter}
+                    onChange={(e) => setPhysicianFilter(e.target.value)}
+                    className="h-10 rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold"
+                  >
+                    <option value="ALL">All Physicians</option>
+                    <option value="UNASSIGNED">Unassigned</option>
+                    {physicians.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </>
             )}
 
             <div>
@@ -492,6 +547,7 @@ export function CaseManagerClient() {
                     <tr className="bg-slate-50 border-b border-slate-200 text-xs font-bold uppercase tracking-wider text-slate-500">
                       <th className="text-left py-3 px-4">Case</th>
                       <th className="text-left py-3 px-3">Date &amp; Room</th>
+                      <th className="text-left py-3 px-3">Physician</th>
                       <th className="text-left py-3 px-3">Complexity</th>
                       <th className="text-left py-3 px-3">
                         WI / SI / SO / WO
@@ -538,6 +594,17 @@ export function CaseManagerClient() {
                             <div className="text-xs font-semibold text-slate-500">
                               {c.room.name}
                             </div>
+                          </td>
+                          <td className="py-3 px-3">
+                            {c.physician ? (
+                              <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-sky-50 border border-sky-200 text-sky-950 font-bold text-xs">
+                                {c.physician.name}
+                              </span>
+                            ) : (
+                              <span className="text-xs text-slate-400">
+                                Unassigned
+                              </span>
+                            )}
                           </td>
                           <td className="py-3 px-3">
                             <div className="inline-flex items-center gap-1.5 font-bold text-slate-900">
@@ -663,7 +730,99 @@ export function CaseManagerClient() {
           </section>
         )}
 
-        {/* TAB 2: Same-Day Cancellations */}
+        {/* TAB 2: Admin-Only Physician Room Monitoring */}
+        {activeTab === "physicians" && (
+          <section className="bg-white rounded-3xl border border-slate-200/90 shadow-xs overflow-hidden">
+            <div className="px-6 py-4 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-base font-extrabold text-slate-900">
+                  Physician Room Activity &amp; Operational Monitoring
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Admin-only breakdown across the active date/room filter · Not displayed on the public TV Report Card
+                </p>
+              </div>
+              <span className="text-xs font-bold px-3 py-1 rounded-lg bg-sky-100 text-sky-900">
+                Alphabetical Order
+              </span>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm border-collapse">
+                <thead>
+                  <tr className="bg-slate-50/70 border-b border-slate-200 text-xs font-bold uppercase tracking-wider text-slate-500">
+                    <th className="text-left py-3 px-5">Physician</th>
+                    <th className="text-right py-3 px-3">Cases</th>
+                    <th className="text-left py-3 px-4">Rooms Worked</th>
+                    <th className="text-right py-3 px-3">FCOTS</th>
+                    <th className="text-right py-3 px-3">Avg Block Var</th>
+                    <th className="text-right py-3 px-3">Within Block</th>
+                    <th className="text-right py-3 px-5">Safety Events</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {physicianSummary.map((row) => (
+                    <tr
+                      key={row.physicianId ?? "unassigned"}
+                      className="hover:bg-slate-50/70"
+                    >
+                      <td className="py-3.5 px-5 font-extrabold text-slate-900">
+                        {row.physicianName}
+                      </td>
+                      <td className="py-3.5 px-3 text-right font-mono font-extrabold text-slate-900 tabular-nums">
+                        {row.completedCases}
+                      </td>
+                      <td className="py-3.5 px-4">
+                        {row.roomsWorked.length === 0 ? (
+                          <span className="text-xs text-slate-400">—</span>
+                        ) : (
+                          <div className="flex flex-wrap gap-1.5">
+                            {row.roomsWorked.map((rm) => (
+                              <span
+                                key={rm.roomName}
+                                className="px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-xs font-semibold text-slate-700 tabular-nums"
+                              >
+                                {rm.roomName}: {rm.count}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-3.5 px-3 text-right font-mono font-bold tabular-nums">
+                        {row.fcotsRatePercent !== null
+                          ? `${row.fcotsRatePercent.toFixed(1)}% (${row.fcotsOnTime}/${row.fcotsTotal})`
+                          : "—"}
+                      </td>
+                      <td className="py-3.5 px-3 text-right font-mono font-bold tabular-nums">
+                        {row.avgVarianceMinutes !== null
+                          ? `${row.avgVarianceMinutes > 0 ? "+" : ""}${row.avgVarianceMinutes.toFixed(1)}m`
+                          : "—"}
+                      </td>
+                      <td className="py-3.5 px-3 text-right font-mono font-bold tabular-nums">
+                        {row.withinBlockPercent !== null
+                          ? `${row.withinBlockPercent.toFixed(1)}%`
+                          : "—"}
+                      </td>
+                      <td className="py-3.5 px-5 text-right font-mono font-bold tabular-nums">
+                        <span
+                          className={
+                            row.complicationsCount > 0
+                              ? "text-rose-700"
+                              : "text-emerald-700"
+                          }
+                        >
+                          {row.complicationsCount}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        )}
+
+        {/* TAB 3: Same-Day Cancellations */}
         {activeTab === "cancellations" && (
           <section className="space-y-4">
             <form
@@ -813,7 +972,7 @@ export function CaseManagerClient() {
           </section>
         )}
 
-        {/* TAB 3: Delete Database / Start Fresh */}
+        {/* TAB 4: Delete Database / Start Fresh */}
         {activeTab === "reset" && (
           <DatabaseResetCard
             onResetComplete={async (res) => {
@@ -836,6 +995,7 @@ export function CaseManagerClient() {
           initialCase={editorState.target}
           rooms={rooms}
           tiers={tiers}
+          physicians={physicians}
           defaultDate={getLocalTodayStr()}
           onClose={() =>
             setEditorState({ open: false, mode: "create", target: null })

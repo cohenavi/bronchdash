@@ -6,6 +6,7 @@ import {
   requireAdminPin,
   setAdminPinCookie,
 } from "@/lib/api-utils";
+import { parseDashboardConfig } from "@/lib/dashboard-config";
 import { ensureSuiteBootstrap, prisma } from "@/lib/db";
 import { parseMetricGoals, parseOperationalDays } from "@/lib/defaults";
 import { updateSettingsSchema } from "@/lib/validation";
@@ -16,7 +17,7 @@ export async function GET() {
   await ensureSuiteBootstrap();
   const { authorized, pinEnabled } = await isAdminAuthorized();
 
-  const [settings, rooms, complexityTiers, cancellationReasons] =
+  const [settings, rooms, complexityTiers, cancellationReasons, physicians] =
     await Promise.all([
       prisma.suiteSettings.findUniqueOrThrow({ where: { id: 1 } }),
       prisma.room.findMany({ orderBy: [{ sortOrder: "asc" }, { name: "asc" }] }),
@@ -25,6 +26,9 @@ export async function GET() {
       }),
       prisma.cancellationReason.findMany({
         orderBy: [{ sortOrder: "asc" }, { label: "asc" }],
+      }),
+      prisma.physician.findMany({
+        orderBy: [{ name: "asc" }],
       }),
     ]);
 
@@ -43,10 +47,12 @@ export async function GET() {
         maxTurnoverMinutes: settings.maxTurnoverMinutes,
         pinEnabled,
         metricGoals: parseMetricGoals(settings.metricGoalsJson),
+        dashboardConfig: parseDashboardConfig(settings.dashboardConfigJson),
       },
       rooms,
       complexityTiers,
       cancellationReasons,
+      physicians,
     },
     { headers: { "Cache-Control": "no-store" } }
   );
@@ -82,6 +88,8 @@ export async function PATCH(request: Request) {
   if (body.adminPin !== undefined) updateData.adminPin = body.adminPin;
   if (body.metricGoals !== undefined)
     updateData.metricGoalsJson = JSON.stringify(body.metricGoals);
+  if (body.dashboardConfig !== undefined)
+    updateData.dashboardConfigJson = JSON.stringify(body.dashboardConfig);
 
   const updated = await prisma.suiteSettings.update({
     where: { id: 1 },
@@ -107,5 +115,6 @@ export async function PATCH(request: Request) {
     maxTurnoverMinutes: updated.maxTurnoverMinutes,
     pinEnabled: Boolean(updated.adminPin),
     metricGoals: parseMetricGoals(updated.metricGoalsJson),
+    dashboardConfig: parseDashboardConfig(updated.dashboardConfigJson),
   });
 }

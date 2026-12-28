@@ -2,6 +2,7 @@ import { PrismaClient } from "@prisma/client";
 import {
   DEFAULT_CANCELLATION_REASONS,
   DEFAULT_COMPLEXITY_TIERS,
+  DEFAULT_PHYSICIANS,
   DEFAULT_ROOMS,
   DEFAULT_SUITE_SETTINGS,
 } from "./defaults";
@@ -21,7 +22,7 @@ if (process.env.NODE_ENV !== "production") {
 }
 
 /**
- * Ensures core configuration tables (settings, rooms, complexity tiers, cancellation reasons)
+ * Ensures core configuration tables (settings, rooms, complexity tiers, cancellation reasons, physicians)
  * are initialized even on a fresh database.
  */
 export async function ensureSuiteBootstrap() {
@@ -53,6 +54,13 @@ export async function ensureSuiteBootstrap() {
   if (reasonCount === 0) {
     for (const reason of DEFAULT_CANCELLATION_REASONS) {
       await prisma.cancellationReason.create({ data: reason });
+    }
+  }
+
+  const physicianCount = await prisma.physician.count();
+  if (physicianCount === 0) {
+    for (const physician of DEFAULT_PHYSICIANS) {
+      await prisma.physician.create({ data: physician });
     }
   }
 }

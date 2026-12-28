@@ -1,0 +1,48 @@
+-- AlterTable
+ALTER TABLE "SuiteSettings" ADD COLUMN "dashboardConfigJson" TEXT;
+
+-- CreateTable
+CREATE TABLE "Physician" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "name" TEXT NOT NULL,
+    "isActive" BOOLEAN NOT NULL DEFAULT true,
+    "sortOrder" INTEGER NOT NULL DEFAULT 0
+);
+
+-- RedefineTables
+PRAGMA defer_foreign_keys=ON;
+PRAGMA foreign_keys=OFF;
+CREATE TABLE "new_ProcedureCase" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "caseCode" TEXT NOT NULL,
+    "operationalDate" TEXT NOT NULL,
+    "roomId" TEXT NOT NULL,
+    "complexityTierId" TEXT NOT NULL,
+    "physicianId" TEXT,
+    "isFirstCaseOfDay" BOOLEAN NOT NULL DEFAULT false,
+    "scheduledStartOverride" TEXT,
+    "scheduledBlockMinutes" INTEGER NOT NULL,
+    "wheelsInAt" DATETIME NOT NULL,
+    "scopeInAt" DATETIME,
+    "scopeOutAt" DATETIME,
+    "wheelsOutAt" DATETIME,
+    "turnoverMinutes" REAL,
+    "status" TEXT NOT NULL,
+    "complicationPneumothorax" BOOLEAN NOT NULL DEFAULT false,
+    "bleedingNashvilleGrade" INTEGER,
+    "sedationUnplannedIntubation" BOOLEAN NOT NULL DEFAULT false,
+    "sedationReversalAgentUsed" BOOLEAN NOT NULL DEFAULT false,
+    "unplannedEscalationAdmission" BOOLEAN NOT NULL DEFAULT false,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "ProcedureCase_roomId_fkey" FOREIGN KEY ("roomId") REFERENCES "Room" ("id") ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT "ProcedureCase_complexityTierId_fkey" FOREIGN KEY ("complexityTierId") REFERENCES "ComplexityTier" ("id") ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT "ProcedureCase_physicianId_fkey" FOREIGN KEY ("physicianId") REFERENCES "Physician" ("id") ON DELETE SET NULL ON UPDATE CASCADE
+);
+INSERT INTO "new_ProcedureCase" ("bleedingNashvilleGrade", "caseCode", "complexityTierId", "complicationPneumothorax", "createdAt", "id", "isFirstCaseOfDay", "operationalDate", "roomId", "scheduledBlockMinutes", "scheduledStartOverride", "scopeInAt", "scopeOutAt", "sedationReversalAgentUsed", "sedationUnplannedIntubation", "status", "turnoverMinutes", "unplannedEscalationAdmission", "wheelsInAt", "wheelsOutAt") SELECT "bleedingNashvilleGrade", "caseCode", "complexityTierId", "complicationPneumothorax", "createdAt", "id", "isFirstCaseOfDay", "operationalDate", "roomId", "scheduledBlockMinutes", "scheduledStartOverride", "scopeInAt", "scopeOutAt", "sedationReversalAgentUsed", "sedationUnplannedIntubation", "status", "turnoverMinutes", "unplannedEscalationAdmission", "wheelsInAt", "wheelsOutAt" FROM "ProcedureCase";
+DROP TABLE "ProcedureCase";
+ALTER TABLE "new_ProcedureCase" RENAME TO "ProcedureCase";
+CREATE INDEX "ProcedureCase_operationalDate_idx" ON "ProcedureCase"("operationalDate");
+CREATE INDEX "ProcedureCase_roomId_operationalDate_idx" ON "ProcedureCase"("roomId", "operationalDate");
+CREATE INDEX "ProcedureCase_physicianId_idx" ON "ProcedureCase"("physicianId");
+PRAGMA foreign_keys=ON;
+PRAGMA defer_foreign_keys=OFF;

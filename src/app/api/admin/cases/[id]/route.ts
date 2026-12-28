@@ -41,6 +41,14 @@ export async function PATCH(
       return NextResponse.json({ error: "Complexity tier not found" }, { status: 404 });
     }
   }
+  if (body.physicianId) {
+    const physician = await prisma.physician.findUnique({
+      where: { id: body.physicianId },
+    });
+    if (!physician) {
+      return NextResponse.json({ error: "Physician not found" }, { status: 404 });
+    }
+  }
 
   const finalWheelsIn = body.wheelsInAt ? new Date(body.wheelsInAt) : existing.wheelsInAt;
   const finalScopeIn =
@@ -100,6 +108,8 @@ export async function PATCH(
       operationalDate: nextDate,
       roomId: nextRoomId,
       complexityTierId: body.complexityTierId ?? existing.complexityTierId,
+      physicianId:
+        body.physicianId !== undefined ? body.physicianId : existing.physicianId,
       scheduledBlockMinutes:
         body.scheduledBlockMinutes ?? existing.scheduledBlockMinutes,
       scheduledStartOverride:
@@ -136,7 +146,7 @@ export async function PATCH(
 
   const hydrated = await prisma.procedureCase.findUniqueOrThrow({
     where: { id },
-    include: { room: true, complexityTier: true },
+    include: { room: true, complexityTier: true, physician: true },
   });
 
   return NextResponse.json(hydrated);
