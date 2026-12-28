@@ -2041,14 +2041,17 @@ export function LoggerClient() {
                   </div>
                 )}
 
-              {/* Optional Pre-Scope Milestones: Patient Ready (1st Time-Out Done) & Physician in Room */}
+              {/* Pre-Scope Milestones (Required before Scope In): Patient Ready & Physician in Room */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {/* Patient Ready (First Time-Out Completed) */}
                 <div
-                  className={`rounded-2xl border-2 p-3.5 flex items-center justify-between gap-3 ${
+                  id="card-patient-ready"
+                  className={`rounded-2xl border-2 p-3.5 flex items-center justify-between gap-3 transition-all ${
                     activeCase.patientReadyAt
-                      ? "bg-emerald-50/80 border-emerald-300"
-                      : "bg-slate-50 border-slate-200"
+                      ? activeCase.status === "IN_ROOM"
+                        ? "bg-emerald-600 border-emerald-700 text-white shadow-md ring-2 ring-emerald-400/60"
+                        : "bg-emerald-50 border-emerald-400 text-emerald-950"
+                      : "bg-emerald-50/70 border-emerald-400 hover:border-emerald-500"
                   }`}
                 >
                   <button
@@ -2056,24 +2059,46 @@ export function LoggerClient() {
                     type="button"
                     disabled={busy || Boolean(activeCase.patientReadyAt)}
                     onClick={() => handlePreScopeMilestone("PATIENT_READY")}
-                    className="flex-1 text-left min-h-[52px] flex items-center gap-3 disabled:cursor-default"
+                    className="flex-1 text-left min-h-[54px] flex items-center gap-3 disabled:cursor-default"
                   >
                     <div
-                      className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ${
+                      className={`relative w-12 h-12 rounded-xl flex items-center justify-center shrink-0 ${
                         activeCase.patientReadyAt
-                          ? "bg-emerald-600 text-white"
-                          : "bg-white border-2 border-emerald-400 text-emerald-700"
+                          ? activeCase.status === "IN_ROOM"
+                            ? "bg-white text-emerald-700 shadow-xs"
+                            : "bg-emerald-600 text-white"
+                          : "bg-emerald-600 text-white shadow-xs"
                       }`}
                     >
-                      <CheckCircle2 className="w-5 h-5" />
+                      {activeCase.patientReadyAt && activeCase.status === "IN_ROOM" && (
+                        <span className="absolute -top-1 -right-1 flex h-3.5 w-3.5">
+                          <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-200 opacity-90" />
+                          <span className="relative inline-flex rounded-full h-3.5 w-3.5 bg-white border-2 border-emerald-600" />
+                        </span>
+                      )}
+                      <CheckCircle2 className="w-6 h-6" />
                     </div>
                     <div className="min-w-0">
-                      <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                        After Wheels In · 1st Time-Out Done
-                      </div>
-                      <div className="text-base font-extrabold text-slate-900 leading-tight">
+                      <div
+                        className={`text-[11px] font-extrabold uppercase tracking-wider ${
+                          activeCase.patientReadyAt && activeCase.status === "IN_ROOM"
+                            ? "text-emerald-100"
+                            : "text-emerald-800"
+                        }`}
+                      >
                         {activeCase.patientReadyAt
-                          ? `Patient Ready · ${formatTimeClock(activeCase.patientReadyAt)}`
+                          ? "1st Time-Out Complete"
+                          : "After Wheels In · 1st Time-Out Done"}
+                      </div>
+                      <div
+                        className={`text-lg font-black leading-tight ${
+                          activeCase.patientReadyAt && activeCase.status === "IN_ROOM"
+                            ? "text-white"
+                            : "text-slate-900"
+                        }`}
+                      >
+                        {activeCase.patientReadyAt
+                          ? `PATIENT READY · ${formatTimeClock(activeCase.patientReadyAt)}`
                           : "Tap: Patient Ready"}
                       </div>
                     </div>
@@ -2083,7 +2108,11 @@ export function LoggerClient() {
                     type="button"
                     disabled={busy}
                     onClick={() => openTimeKeypad("SET_OR_EDIT_PATIENT_READY")}
-                    className="min-h-[44px] px-3 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 text-xs font-bold text-slate-800 inline-flex items-center gap-1 shrink-0"
+                    className={`min-h-[44px] px-3 rounded-xl border text-xs font-bold inline-flex items-center gap-1 shrink-0 ${
+                      activeCase.patientReadyAt && activeCase.status === "IN_ROOM"
+                        ? "bg-white/15 hover:bg-white/25 border-white/30 text-white"
+                        : "bg-white hover:bg-slate-100 border-slate-300 text-slate-800"
+                    }`}
                   >
                     <Pencil className="w-3.5 h-3.5" />
                     {activeCase.patientReadyAt ? "Edit" : "Keypad"}

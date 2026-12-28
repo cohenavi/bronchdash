@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server";
-import { isAdminAuthorized } from "@/lib/api-utils";
 import { ensureSuiteBootstrap, prisma } from "@/lib/db";
 import { parseMetricGoals } from "@/lib/defaults";
 import { computeMedian, round1 } from "@/lib/metrics";
@@ -11,11 +10,9 @@ export async function GET(request: Request) {
   await ensureSuiteBootstrap();
 
   const url = new URL(request.url);
-  const wantPhysicians = url.searchParams.get("includePhysicians") === "1";
-  const auth = await isAdminAuthorized();
-  // Strictly gate physician names behind explicit opt-in AND active admin PIN session.
-  // Public / TV displays never receive physician names.
-  const includePhysicians = wantPhysicians && auth.authorized;
+  // Staff View is the default for /live; embedded TV Playlist passes hidePhysicians=1
+  // so physician names and MD arrival times never appear on the TV Report Card.
+  const includePhysicians = url.searchParams.get("hidePhysicians") !== "1";
 
   const now = new Date();
   const operationalDate = formatOperationalDate(now);
@@ -165,8 +162,6 @@ export async function GET(request: Request) {
       operationalEndTime: settings.operationalEndTime,
       turnoverGoalMinutes: goals.turnoverMinutes.target,
       turnoverWarningMinutes: goals.turnoverMinutes.warning,
-      adminAuthorized: auth.authorized,
-      pinEnabled: auth.pinEnabled,
       physiciansIncluded: includePhysicians,
       summary: {
         activeRooms: allActive.length,

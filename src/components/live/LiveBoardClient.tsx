@@ -8,17 +8,13 @@ import {
   CalendarX2,
   CheckCircle2,
   Clock,
-  Eye,
-  EyeOff,
   Home,
-  Lock,
   Monitor,
   Radio,
   RefreshCw,
   Tablet,
   Timer,
   UserCheck,
-  X,
 } from "lucide-react";
 import { DashboardTheme } from "@/lib/dashboard-config";
 import { formatElapsedMMSS, formatTimeClock } from "@/components/logger/types";
@@ -67,8 +63,6 @@ interface LivePayload {
   operationalEndTime: string;
   turnoverGoalMinutes: number;
   turnoverWarningMinutes: number;
-  adminAuthorized: boolean;
-  pinEnabled: boolean;
   physiciansIncluded: boolean;
   summary: {
     activeRooms: number;
@@ -100,20 +94,14 @@ export function LiveBoardClient({
 }: LiveBoardClientProps) {
   const [data, setData] = useState<LivePayload | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
-  const [showStaffPhysicians, setShowStaffPhysicians] = useState(false);
-  const [pinModalOpen, setPinModalOpen] = useState(false);
-  const [pinInput, setPinInput] = useState("");
-  const [pinError, setPinError] = useState<string | null>(null);
-  const [pinBusy, setPinBusy] = useState(false);
 
   const isDark = theme === "dark" || theme === "high_contrast";
   const isHighContrast = theme === "high_contrast";
 
   const fetchLive = useCallback(async () => {
     try {
-      const wantPhys = !embedded && showStaffPhysicians;
       const res = await fetch(
-        `/api/live${wantPhys ? "?includePhysicians=1" : ""}`,
+        `/api/live${embedded ? "?hidePhysicians=1" : ""}`,
         { cache: "no-store" }
       );
       if (!res.ok) return;
@@ -122,7 +110,7 @@ export function LiveBoardClient({
     } catch (err) {
       console.error(err);
     }
-  }, [embedded, showStaffPhysicians]);
+  }, [embedded]);
 
   useEffect(() => {
     fetchLive();
@@ -134,42 +122,6 @@ export function LiveBoardClient({
     const tick = setInterval(() => setNowMs(Date.now()), 1000);
     return () => clearInterval(tick);
   }, []);
-
-  const handleToggleStaffMode = () => {
-    if (embedded) return;
-    if (showStaffPhysicians) {
-      setShowStaffPhysicians(false);
-      return;
-    }
-    if (!data?.pinEnabled || data.adminAuthorized) {
-      setShowStaffPhysicians(true);
-      return;
-    }
-    setPinInput("");
-    setPinError(null);
-    setPinModalOpen(true);
-  };
-
-  const handleUnlockStaffMode = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setPinError(null);
-    setPinBusy(true);
-    try {
-      const res = await fetch("/api/settings/verify-pin", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ pin: pinInput }),
-      });
-      const body = await res.json();
-      if (!res.ok) throw new Error(body.error || "Invalid PIN");
-      setPinModalOpen(false);
-      setShowStaffPhysicians(true);
-    } catch (err) {
-      setPinError(err instanceof Error ? err.message : "Invalid PIN");
-    } finally {
-      setPinBusy(false);
-    }
-  };
 
   const surfaceBg = isHighContrast
     ? "bg-black text-white"
@@ -288,30 +240,6 @@ export function LiveBoardClient({
               <span className="font-mono text-sm font-bold text-emerald-300 bg-slate-800 border border-slate-700 px-3 py-1.5 rounded-xl tabular-nums">
                 {nowClock}
               </span>
-
-              <button
-                id="btn-toggle-staff-physicians"
-                type="button"
-                onClick={handleToggleStaffMode}
-                className={`h-10 px-3.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 transition-colors ${
-                  showStaffPhysicians
-                    ? "bg-sky-600 border-sky-500 text-white"
-                    : "bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-200"
-                }`}
-                title="Staff-only display toggle (never shown on TV Report Card)"
-              >
-                {showStaffPhysicians ? (
-                  <>
-                    <Eye className="w-4 h-4" />
-                    Staff View: Attending Shown
-                  </>
-                ) : (
-                  <>
-                    <EyeOff className="w-4 h-4 text-slate-400" />
-                    Public View (Hide Attending)
-                  </>
-                )}
-              </button>
 
               <Link
                 href="/logger"
@@ -447,15 +375,23 @@ export function LiveBoardClient({
               room.turnoverMinutesElapsed !== null &&
               room.turnoverMinutesElapsed > data.turnoverGoalMinutes;
 
+            const isPatientReadyWaiting =
+              room.phase === "IN_ROOM" && Boolean(active?.patientReadyAt);
+            const cardAccent = isPatientReadyWaiting ? "#10b981" : badge.accent;
+
             return (
               <div
                 key={room.roomId}
                 id={`live-room-card-${room.roomId}`}
-                className={`rounded-3xl p-5 shadow-sm flex flex-col justify-between gap-4 relative overflow-hidden ${cardSurface}`}
+                className={`rounded-3xl p-5 shadow-sm flex flex-col justify-between gap-4 relative overflow-hidden transition-all ${cardSurface} ${
+                  isPatientReadyWaiting
+                    ? "ring-2 ring-emerald-500 border-emerald-500 shadow-emerald-500/15 shadow-lg"
+                    : ""
+                }`}
               >
                 <div
-                  className="absolute top-0 left-0 right-0 h-1.5"
-                  style={{ backgroundColor: badge.accent }}
+                  className="absolute top-0 left-0 right-0 h-2"
+                  style={{ backgroundColor: cardAccent }}
                 />
 
                 {/* Room Header */}
@@ -471,11 +407,24 @@ export function LiveBoardClient({
                         : ""}
                     </p>
                   </div>
-                  <span
-                    className={`px-3 py-1.5 rounded-xl border text-xs font-extrabold uppercase tracking-wide ${badge.cls}`}
-                  >
-                    {badge.label}
-                  </span>
+                  {isPatientReadyWaiting ? (
+                    <span
+                      id={`live-badge-patient-ready-${room.roomId}`}
+                      className="px-3.5 py-1.5 rounded-xl bg-emerald-600 text-white border border-emerald-500 text-xs font-black uppercase tracking-wide inline-flex items-center gap-2 shadow-sm"
+                    >
+                      <span className="relative flex h-2.5 w-2.5">
+                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-200 opacity-90" />
+                        <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-white" />
+                      </span>
+                      PATIENT READY
+                    </span>
+                  ) : (
+                    <span
+                      className={`px-3 py-1.5 rounded-xl border text-xs font-extrabold uppercase tracking-wide ${badge.cls}`}
+                    >
+                      {badge.label}
+                    </span>
+                  )}
                 </div>
 
                 {/* Live Room Body */}
@@ -491,7 +440,7 @@ export function LiveBoardClient({
                       >
                         {active.tierName} · {active.scheduledBlockMinutes}m
                       </span>
-                      {!embedded && showStaffPhysicians && active.physicianName && (
+                      {!embedded && active.physicianName && (
                         <span className="px-2.5 py-0.5 rounded-lg bg-sky-100 text-sky-900 border border-sky-300 text-xs font-bold inline-flex items-center gap-1">
                           <UserCheck className="w-3.5 h-3.5" />
                           {active.physicianName}
@@ -515,6 +464,45 @@ export function LiveBoardClient({
                         {active.anesthesiaType === "GA" ? "GA" : "Mod Sed"}
                       </span>
                     </div>
+
+                    {/* High-Visibility Patient Ready Alert Banner when 1st Time-Out is Done */}
+                    {isPatientReadyWaiting && active.patientReadyAt && (
+                      <div
+                        id={`patient-ready-alert-${room.roomId}`}
+                        className="rounded-2xl bg-emerald-600 text-white px-4 py-3 shadow-md border border-emerald-500 flex flex-wrap items-center justify-between gap-2.5"
+                      >
+                        <div className="flex items-center gap-2.5">
+                          <div className="relative w-9 h-9 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
+                            <span className="animate-ping absolute inline-flex h-6 w-6 rounded-full bg-emerald-200 opacity-50" />
+                            <CheckCircle2 className="relative w-5 h-5 text-white" />
+                          </div>
+                          <div>
+                            <div className="text-[10px] font-black uppercase tracking-widest text-emerald-100">
+                              1st Time-Out Complete
+                            </div>
+                            <div className="text-base font-black tracking-tight leading-tight tabular-nums">
+                              PATIENT READY · {formatTimeClock(active.patientReadyAt)}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono text-sm font-black bg-emerald-800/70 px-2.5 py-1 rounded-lg tabular-nums">
+                            {formatElapsedMMSS(active.patientReadyAt, nowMs)}
+                          </span>
+                          {!embedded &&
+                            (active.physicianInRoomAt ? (
+                              <span className="px-2.5 py-1 rounded-lg bg-white text-emerald-900 text-xs font-extrabold inline-flex items-center gap-1 tabular-nums">
+                                <UserCheck className="w-3.5 h-3.5 text-sky-700" />
+                                MD In {formatTimeClock(active.physicianInRoomAt)}
+                              </span>
+                            ) : (
+                              <span className="px-2.5 py-1 rounded-lg bg-amber-300 text-slate-950 text-xs font-black uppercase tracking-wide">
+                                Awaiting MD
+                              </span>
+                            ))}
+                        </div>
+                      </div>
+                    )}
 
                     <div className="grid grid-cols-2 gap-3">
                       <div
@@ -577,30 +565,21 @@ export function LiveBoardClient({
                       </div>
                     </div>
 
-                    {active.patientReadyAt && (
-                      <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-900 border border-emerald-300 tabular-nums">
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                          Patient Ready {formatTimeClock(active.patientReadyAt)}
-                        </span>
-                        {!embedded &&
-                          showStaffPhysicians &&
-                          active.physicianInRoomAt && (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-100 text-sky-900 border border-sky-300 tabular-nums">
+                    {!isPatientReadyWaiting &&
+                      (active.patientReadyAt || (!embedded && active.physicianInRoomAt)) && (
+                        <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
+                          {active.patientReadyAt && (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-950 border border-emerald-400 tabular-nums">
+                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700" />
+                              Patient Ready {formatTimeClock(active.patientReadyAt)}
+                            </span>
+                          )}
+                          {!embedded && active.physicianInRoomAt && (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-100 text-sky-900 border border-sky-300 tabular-nums">
                               <UserCheck className="w-3.5 h-3.5" />
                               MD In {formatTimeClock(active.physicianInRoomAt)}
                             </span>
                           )}
-                      </div>
-                    )}
-
-                    {!active.patientReadyAt &&
-                      !embedded &&
-                      showStaffPhysicians &&
-                      active.physicianInRoomAt && (
-                        <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-100 text-sky-900 border border-sky-300 text-xs font-bold tabular-nums">
-                          <UserCheck className="w-3.5 h-3.5" />
-                          MD In {formatTimeClock(active.physicianInRoomAt)}
                         </div>
                       )}
 
@@ -713,70 +692,6 @@ export function LiveBoardClient({
           </section>
         )}
       </div>
-
-      {/* PIN Modal for Staff View (only on standalone /live, never embedded on TV) */}
-      {!embedded && pinModalOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4"
-        >
-          <div className="bg-white text-slate-900 rounded-3xl shadow-2xl border border-slate-200 max-w-sm w-full p-6 space-y-4">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-slate-900 text-sky-300 flex items-center justify-center">
-                  <Lock className="w-4 h-4" />
-                </div>
-                <h2 className="text-base font-extrabold">Enable Staff View</h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => setPinModalOpen(false)}
-                className="w-8 h-8 rounded-lg hover:bg-slate-100 flex items-center justify-center text-slate-500"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <p className="text-xs text-slate-500">
-              Enter Admin PIN to show attending physician names on this staff-only live board.
-            </p>
-            <form onSubmit={handleUnlockStaffMode} className="space-y-3">
-              <input
-                id="live-staff-pin-input"
-                type="password"
-                inputMode="numeric"
-                autoFocus
-                value={pinInput}
-                onChange={(e) => setPinInput(e.target.value)}
-                placeholder="Admin PIN"
-                className="w-full h-11 rounded-xl border-2 border-slate-300 px-4 text-center font-mono text-lg font-bold tracking-widest focus:outline-none focus:border-slate-900"
-              />
-              {pinError && (
-                <p className="text-xs font-bold text-rose-600 text-center">
-                  {pinError}
-                </p>
-              )}
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => setPinModalOpen(false)}
-                  className="flex-1 h-10 rounded-xl border border-slate-300 font-bold text-xs text-slate-700"
-                >
-                  Cancel
-                </button>
-                <button
-                  id="btn-confirm-live-staff"
-                  type="submit"
-                  disabled={pinBusy || pinInput.length < 4}
-                  className="flex-1 h-10 rounded-xl bg-slate-900 text-white font-bold text-xs disabled:opacity-50"
-                >
-                  Show Attending
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
     </div>
   );
 }
