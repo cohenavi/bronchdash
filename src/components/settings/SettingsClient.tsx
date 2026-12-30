@@ -12,6 +12,7 @@ import {
   Download,
   FileText,
   Home,
+  Info,
   Lock,
   Monitor,
   Plus,
@@ -778,12 +779,32 @@ export function SettingsClient() {
                 />
               </div>
               <div>
-                <label
-                  htmlFor="input-max-turnover"
-                  className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5"
-                >
-                  Max Valid Turnover (min)
-                </label>
+                <div className="flex items-center gap-1.5 mb-1.5">
+                  <label
+                    htmlFor="input-max-turnover"
+                    className="block text-xs font-bold uppercase tracking-wider text-slate-600"
+                  >
+                    Max Valid Turnover (min)
+                  </label>
+                  <div className="relative group inline-flex items-center">
+                    <button
+                      id="btn-info-max-turnover"
+                      type="button"
+                      aria-label="What is Max Valid Turnover?"
+                      aria-describedby="tooltip-max-turnover"
+                      className="text-slate-400 hover:text-slate-700 focus:text-slate-700 focus:outline-none rounded-full p-0.5 transition-colors"
+                    >
+                      <Info className="w-3.5 h-3.5" />
+                    </button>
+                    <div
+                      id="tooltip-max-turnover"
+                      role="tooltip"
+                      className="pointer-events-none opacity-0 invisible group-hover:opacity-100 group-hover:visible group-focus-within:opacity-100 group-focus-within:visible transition-opacity duration-150 absolute bottom-full right-0 mb-2 w-72 rounded-xl bg-slate-900 text-slate-100 text-xs font-normal normal-case tracking-normal leading-relaxed p-3 shadow-lg z-40 border border-slate-700"
+                    >
+                      Upper cutoff for same-room, same-day gaps (<span className="font-semibold text-white">Wheels Out → next Wheels In</span>). Longer gaps are treated as idle downtime instead of active turnover—excluded from turnover metrics, utilization, live turnover clocks, and delay prompts. Cross-day gaps are always excluded.
+                    </div>
+                  </div>
+                </div>
                 <input
                   id="input-max-turnover"
                   type="number"
