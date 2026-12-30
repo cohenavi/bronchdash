@@ -50,6 +50,11 @@ export async function GET(request: Request) {
         ? completedCases[completedCases.length - 1]
         : null;
     const isDayEnded = room.dayEndedDate === operationalDate;
+    const isOnBreak =
+      !activeCase &&
+      !isDayEnded &&
+      room.breakDate === operationalDate &&
+      Boolean(room.breakStartedAt);
 
     let phase:
       | "IDLE"
@@ -57,6 +62,7 @@ export async function GET(request: Request) {
       | "SCOPE_ACTIVE"
       | "SCOPE_OUT"
       | "TURNING_OVER"
+      | "ON_BREAK"
       | "DAY_ENDED" = "IDLE";
 
     if (activeCase) {
@@ -65,6 +71,8 @@ export async function GET(request: Request) {
       else phase = "IN_ROOM";
     } else if (isDayEnded) {
       phase = "DAY_ENDED";
+    } else if (isOnBreak) {
+      phase = "ON_BREAK";
     } else if (lastCompleted?.wheelsOutAt) {
       const elapsedSinceExit = diffMinutes(lastCompleted.wheelsOutAt, now);
       if (elapsedSinceExit >= 0 && elapsedSinceExit <= settings.maxTurnoverMinutes) {
@@ -95,6 +103,7 @@ export async function GET(request: Request) {
     }
 
     const roomValidTurnovers = completedCases
+      .filter((c) => !c.turnoverExcludedForBreak)
       .map((c) => c.turnoverMinutes)
       .filter(
         (t): t is number =>
@@ -107,6 +116,7 @@ export async function GET(request: Request) {
       roomName: room.name,
       phase,
       isDayEnded,
+      breakStartedAt: isOnBreak ? room.breakStartedAt?.toISOString() ?? null : null,
       completedCount: completedCases.length,
       firstCaseOnTime,
       medianTurnoverMinutes:

@@ -83,11 +83,19 @@ export async function POST(request: Request) {
   const caseCode = generateAnonymousCaseCode(roomNumber, existingRoomCases.length + 1);
 
   let turnoverMinutes: number | null = null;
+  let turnoverExcludedForBreak = false;
   if (!isFirstCaseOfDay) {
     const prevCompleted = [...existingRoomCases]
       .reverse()
       .find((c) => c.status === "COMPLETED" && c.wheelsOutAt);
-    if (prevCompleted?.wheelsOutAt) {
+    const hadBreak =
+      (room.breakDate === operationalDate && Boolean(room.breakStartedAt)) ||
+      Boolean(prevCompleted && room.breakPrecedingCaseId === prevCompleted.id);
+
+    if (hadBreak) {
+      turnoverExcludedForBreak = true;
+      turnoverMinutes = null;
+    } else if (prevCompleted?.wheelsOutAt) {
       const gap = diffMinutes(prevCompleted.wheelsOutAt, wheelsInAt);
       if (gap >= 0) {
         turnoverMinutes = Math.round(gap * 10) / 10;
@@ -95,11 +103,21 @@ export async function POST(request: Request) {
     }
   }
 
-  // Clear dayEndedDate if staff starts a new case in this room today
-  if (room.dayEndedDate === operationalDate) {
+  // Clear dayEndedDate and any active/pending break state when staff starts a new case
+  if (
+    room.dayEndedDate === operationalDate ||
+    room.breakStartedAt !== null ||
+    room.breakDate !== null ||
+    room.breakPrecedingCaseId !== null
+  ) {
     await prisma.room.update({
       where: { id: roomId },
-      data: { dayEndedDate: null },
+      data: {
+        dayEndedDate: room.dayEndedDate === operationalDate ? null : room.dayEndedDate,
+        breakStartedAt: null,
+        breakDate: null,
+        breakPrecedingCaseId: null,
+      },
     });
   }
 
@@ -119,6 +137,7 @@ export async function POST(request: Request) {
       scheduledBlockMinutes: scheduledBlockMinutes ?? tier.defaultBlockMinutes,
       wheelsInAt,
       turnoverMinutes,
+      turnoverExcludedForBreak,
       status: "IN_ROOM",
     },
     include: { room: true, complexityTier: true, physician: true, delayReason: true },

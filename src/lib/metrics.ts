@@ -25,6 +25,7 @@ export interface CaseMetricInput {
   scopeOutAt: Date | null;
   wheelsOutAt: Date | null;
   turnoverMinutes?: number | null;
+  turnoverExcludedForBreak?: boolean;
   status: string;
   patientClass?: string;
   isAddOn?: boolean;
@@ -305,6 +306,10 @@ export function extractValidTurnovers(
     for (let i = 1; i < cases.length; i++) {
       const prev = cases[i - 1];
       const curr = cases[i];
+      if (curr.turnoverExcludedForBreak) {
+        excludedOutliers++;
+        continue;
+      }
       if (!prev.wheelsOutAt || !curr.wheelsInAt) continue;
       const gap = diffMinutes(prev.wheelsOutAt, curr.wheelsInAt);
       if (gap < 0) continue;

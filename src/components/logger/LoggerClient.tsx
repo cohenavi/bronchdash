@@ -8,6 +8,7 @@ import {
   CalendarX2,
   CheckCircle2,
   Clock,
+  Coffee,
   History,
   Home,
   Lock,
@@ -914,6 +915,30 @@ export function LoggerClient() {
     }
   };
 
+  // Start / End Staff Break (pauses turnover timer and excludes break gap from turnover metrics)
+  const handleToggleRoomBreak = async (endBreak: boolean) => {
+    if (!currentRoom || busy) return;
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/rooms/${currentRoom.id}/break`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ endBreak }),
+      });
+      if (!res.ok) throw new Error("Failed to update room break status");
+      showToast(
+        endBreak
+          ? `${currentRoom.name} break ended — turnover excluded for next case`
+          : `${currentRoom.name} on staff break — turnover paused & excluded`
+      );
+      await fetchState();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Error updating break", "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   // Same-Day Cancellation
   const handleLogCancellation = async (
     reasonId: string,
@@ -1300,6 +1325,7 @@ export function LoggerClient() {
                   SCOPE_ACTIVE: "bg-teal-100 text-teal-900 border-teal-300",
                   SCOPE_OUT: "bg-indigo-100 text-indigo-900 border-indigo-300",
                   TURNOVER: "bg-amber-100 text-amber-900 border-amber-300",
+                  ON_BREAK: "bg-sky-100 text-sky-900 border-sky-300",
                   DAY_ENDED: "bg-slate-200 text-slate-600 border-slate-300",
                 };
                 const statusLabel: Record<RoomStateDto["liveStatus"], string> = {
@@ -1308,6 +1334,7 @@ export function LoggerClient() {
                   SCOPE_ACTIVE: "Scope Active",
                   SCOPE_OUT: "Scope Out",
                   TURNOVER: "Turnover",
+                  ON_BREAK: "On Break",
                   DAY_ENDED: "Day Ended",
                 };
 
@@ -1318,6 +1345,8 @@ export function LoggerClient() {
                       ? room.activeCase.scopeInAt
                       : room.activeCase.wheelsInAt;
                   liveClockText = formatElapsedMMSS(refIso, nowMs);
+                } else if (room.liveStatus === "ON_BREAK" && room.breakStartedAt) {
+                  liveClockText = formatElapsedMMSS(room.breakStartedAt, nowMs);
                 } else if (room.liveStatus === "TURNOVER" && room.lastCompletedAt) {
                   liveClockText = formatElapsedMMSS(room.lastCompletedAt, nowMs);
                 }
@@ -1371,7 +1400,7 @@ export function LoggerClient() {
         {/* Main Room Workspace */}
         {currentRoom && !activeCase && (
           <section className="space-y-5">
-            {/* Turnover Timer Banner OR First-Case FCOTS Banner */}
+            {/* Turnover Timer Banner OR Staff Break Banner OR End of Day Banner */}
             {currentRoom.liveStatus === "TURNOVER" && currentRoom.lastCompletedAt && (
               <div
                 id="turnover-timer-banner"
@@ -1385,7 +1414,7 @@ export function LoggerClient() {
                     <p className="text-xs font-bold uppercase tracking-wider text-amber-800">
                       Room Turnover In Progress · {currentRoom.name}
                     </p>
-                    <div className="flex items-baseline gap-3">
+                    <div className="flex flex-wrap items-baseline gap-3">
                       <span
                         id="live-turnover-clock"
                         className="font-mono text-4xl font-extrabold text-amber-950 tabular-nums"
@@ -1393,21 +1422,86 @@ export function LoggerClient() {
                         {formatElapsedMMSS(currentRoom.lastCompletedAt, nowMs)}
                       </span>
                       <span className="text-sm font-semibold text-amber-800">
-                        Target ≤ {data.settings.metricGoals.turnoverMinutes.target}m
+                        {currentRoom.breakExcludedTurnover
+                          ? "Break logged — gap excluded from turnover metrics"
+                          : `Target ≤ ${data.settings.metricGoals.turnoverMinutes.target}m`}
                       </span>
                     </div>
                   </div>
                 </div>
-                <button
-                  id="btn-end-room-day"
-                  type="button"
-                  disabled={busy}
-                  onClick={() => handleToggleRoomDay(false)}
-                  className="touch-btn px-5 rounded-2xl bg-white border-2 border-amber-400 hover:bg-amber-100 text-amber-950 font-bold text-sm flex items-center justify-center gap-2"
-                >
-                  <Power className="w-5 h-5" />
-                  End Room Day
-                </button>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <button
+                    id="btn-start-room-break"
+                    type="button"
+                    disabled={busy}
+                    onClick={() => handleToggleRoomBreak(false)}
+                    className="touch-btn px-5 rounded-2xl bg-sky-50 border-2 border-sky-400 hover:bg-sky-100 text-sky-950 font-bold text-sm flex items-center justify-center gap-2"
+                  >
+                    <Coffee className="w-5 h-5 text-sky-700" />
+                    Break
+                  </button>
+                  <button
+                    id="btn-end-room-day"
+                    type="button"
+                    disabled={busy}
+                    onClick={() => handleToggleRoomDay(false)}
+                    className="touch-btn px-5 rounded-2xl bg-white border-2 border-amber-400 hover:bg-amber-100 text-amber-950 font-bold text-sm flex items-center justify-center gap-2"
+                  >
+                    <Power className="w-5 h-5" />
+                    End Room Day
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {currentRoom.liveStatus === "ON_BREAK" && currentRoom.breakStartedAt && (
+              <div
+                id="room-break-banner"
+                className="rounded-3xl bg-sky-50 border-2 border-sky-300 px-6 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 shadow-xs"
+              >
+                <div className="flex items-center gap-4">
+                  <div className="w-14 h-14 rounded-2xl bg-sky-600 text-white flex items-center justify-center shrink-0">
+                    <Coffee className="w-7 h-7" />
+                  </div>
+                  <div>
+                    <p className="text-xs font-bold uppercase tracking-wider text-sky-800">
+                      Staff Break In Progress · {currentRoom.name}
+                    </p>
+                    <div className="flex flex-wrap items-baseline gap-3">
+                      <span
+                        id="live-break-clock"
+                        className="font-mono text-4xl font-extrabold text-sky-950 tabular-nums"
+                      >
+                        {formatElapsedMMSS(currentRoom.breakStartedAt, nowMs)}
+                      </span>
+                      <span className="text-sm font-semibold text-sky-800">
+                        Turnover paused — excluded from turnover metrics
+                      </span>
+                    </div>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <button
+                    id="btn-end-room-break"
+                    type="button"
+                    disabled={busy}
+                    onClick={() => handleToggleRoomBreak(true)}
+                    className="touch-btn px-5 rounded-2xl bg-sky-700 hover:bg-sky-600 text-white font-bold text-sm flex items-center justify-center gap-2"
+                  >
+                    <Play className="w-4 h-4 fill-current" />
+                    End Break
+                  </button>
+                  <button
+                    id="btn-end-room-day"
+                    type="button"
+                    disabled={busy}
+                    onClick={() => handleToggleRoomDay(false)}
+                    className="touch-btn px-5 rounded-2xl bg-white border-2 border-sky-300 hover:bg-sky-100 text-sky-950 font-bold text-sm flex items-center justify-center gap-2"
+                  >
+                    <Power className="w-5 h-5" />
+                    End Room Day
+                  </button>
+                </div>
               </div>
             )}
 

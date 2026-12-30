@@ -60,6 +60,7 @@ export interface ProcedureCaseDto {
   scopeOutAt: string | null;
   wheelsOutAt: string | null;
   turnoverMinutes: number | null;
+  turnoverExcludedForBreak?: boolean;
   status: "IN_ROOM" | "SCOPE_ACTIVE" | "SCOPE_OUT" | "COMPLETED";
   complicationPneumothorax: boolean;
   bleedingNashvilleGrade: 3 | 4 | null;
@@ -83,8 +84,17 @@ export interface RoomStateDto {
   id: string;
   name: string;
   sortOrder: number;
-  liveStatus: "IDLE" | "IN_ROOM" | "SCOPE_ACTIVE" | "SCOPE_OUT" | "TURNOVER" | "DAY_ENDED";
+  liveStatus:
+    | "IDLE"
+    | "IN_ROOM"
+    | "SCOPE_ACTIVE"
+    | "SCOPE_OUT"
+    | "TURNOVER"
+    | "ON_BREAK"
+    | "DAY_ENDED";
   isDayEnded: boolean;
+  breakStartedAt: string | null;
+  breakExcludedTurnover: boolean;
   completedTodayCount: number;
   totalTodayCount: number;
   nextIsFirstCase: boolean;

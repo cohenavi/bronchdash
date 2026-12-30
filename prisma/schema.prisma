@@ -8,12 +8,15 @@ datasource db {
 }
 
 model Room {
-  id           String          @id @default(cuid())
-  name         String
-  isActive     Boolean         @default(true)
-  sortOrder    Int             @default(0)
-  dayEndedDate String?         // YYYY-MM-DD when staff explicitly marks End of Day
-  cases        ProcedureCase[]
+  id                   String          @id @default(cuid())
+  name                 String
+  isActive             Boolean         @default(true)
+  sortOrder            Int             @default(0)
+  dayEndedDate         String?         // YYYY-MM-DD when staff explicitly marks End of Day
+  breakStartedAt       DateTime?       // Active staff break start timestamp (pauses turnover)
+  breakDate            String?         // YYYY-MM-DD operational date of active staff break
+  breakPrecedingCaseId String?         // Prior completed case ID so next case excludes break gap from turnover
+  cases                ProcedureCase[]
 }
 
 model ComplexityTier {
@@ -80,6 +83,7 @@ model ProcedureCase {
   scopeOutAt                   DateTime?
   wheelsOutAt                  DateTime?
   turnoverMinutes              Float?         // Computed from prior case wheelsOutAt -> this wheelsInAt
+  turnoverExcludedForBreak     Boolean        @default(false) // True when staff logged a break before this case
   status                       String         // "IN_ROOM" | "SCOPE_ACTIVE" | "SCOPE_OUT" | "COMPLETED"
   // Complication flags (structured booleans/grades only — zero free text, zero patient PHI)
   complicationPneumothorax     Boolean        @default(false)

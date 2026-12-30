@@ -25,6 +25,13 @@ export async function POST(
     where: { id },
     data: {
       dayEndedDate: parsed.data.reopen ? null : operationalDate,
+      ...(parsed.data.reopen
+        ? {}
+        : {
+            breakStartedAt: null,
+            breakDate: null,
+            breakPrecedingCaseId: null,
+          }),
     },
   });
 

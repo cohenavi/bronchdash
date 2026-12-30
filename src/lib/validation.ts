@@ -102,6 +102,13 @@ export const endRoomDaySchema = z
   })
   .strict();
 
+export const roomBreakSchema = z
+  .object({
+    operationalDate: operationalDateSchema.optional(),
+    endBreak: z.boolean().optional(),
+  })
+  .strict();
+
 export const createPhysicianSchema = z
   .object({
     name: z.string().trim().min(1).max(60),

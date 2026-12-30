@@ -60,6 +60,7 @@ function makeCase(overrides: Partial<CaseMetricInput> = {}): CaseMetricInput {
     scopeInAt,
     scopeOutAt,
     wheelsOutAt,
+    turnoverExcludedForBreak: overrides.turnoverExcludedForBreak ?? false,
     status: overrides.status ?? "COMPLETED",
     complicationPneumothorax: overrides.complicationPneumothorax ?? false,
     bleedingNashvilleGrade: overrides.bleedingNashvilleGrade ?? null,
@@ -227,6 +228,43 @@ describe("metrics engine", () => {
       expect(res.turnover.medianMinutes).toBe(22.5);
       expect(res.turnover.meanMinutes).toBe(22.5);
       expect(res.turnover.status).toBe("WARNING");
+    });
+
+    it("excludes same-day gaps marked as staff breaks from turnover metrics", () => {
+      const cases: CaseMetricInput[] = [
+        makeCase({
+          id: "brk-1",
+          operationalDate: "2026-12-14",
+          roomId: "rm1",
+          wheelsInAt: combineDateAndHHMM("2026-12-14", "08:30"),
+          wheelsOutAt: combineDateAndHHMM("2026-12-14", "09:15"),
+        }),
+        // 15m normal turnover
+        makeCase({
+          id: "brk-2",
+          operationalDate: "2026-12-14",
+          roomId: "rm1",
+          isFirstCaseOfDay: false,
+          wheelsInAt: combineDateAndHHMM("2026-12-14", "09:30"),
+          wheelsOutAt: combineDateAndHHMM("2026-12-14", "10:15"),
+        }),
+        // 55m lunch/staff break -> excluded even though <= 120m maxTurnoverMinutes
+        makeCase({
+          id: "brk-3-after-break",
+          operationalDate: "2026-12-14",
+          roomId: "rm1",
+          isFirstCaseOfDay: false,
+          turnoverExcludedForBreak: true,
+          wheelsInAt: combineDateAndHHMM("2026-12-14", "11:10"),
+          wheelsOutAt: combineDateAndHHMM("2026-12-14", "11:55"),
+        }),
+      ];
+
+      const res = computeWindowMetrics(cases, [], WEEK_WIN, makeConfig({ maxTurnoverMinutes: 120 }));
+      expect(res.turnover.validCount).toBe(1);
+      expect(res.turnover.excludedOutlierCount).toBe(1);
+      expect(res.turnover.medianMinutes).toBe(15);
+      expect(res.turnover.meanMinutes).toBe(15);
     });
   });
 

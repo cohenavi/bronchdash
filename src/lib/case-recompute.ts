@@ -25,7 +25,7 @@ export async function recomputeRoomDayCases(
     const curr = cases[i];
     const isFirst = i === 0;
     let turnoverMinutes: number | null = null;
-    if (i > 0) {
+    if (i > 0 && !curr.turnoverExcludedForBreak) {
       const prev = cases[i - 1];
       if (prev.wheelsOutAt) {
         const gap = diffMinutes(prev.wheelsOutAt, curr.wheelsInAt);

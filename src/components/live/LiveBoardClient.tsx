@@ -8,6 +8,7 @@ import {
   CalendarX2,
   CheckCircle2,
   Clock,
+  Coffee,
   Home,
   Monitor,
   Radio,
@@ -28,8 +29,10 @@ interface LiveRoomBoard {
     | "SCOPE_ACTIVE"
     | "SCOPE_OUT"
     | "TURNING_OVER"
+    | "ON_BREAK"
     | "DAY_ENDED";
   isDayEnded: boolean;
+  breakStartedAt: string | null;
   completedCount: number;
   firstCaseOnTime: boolean | null;
   medianTurnoverMinutes: number | null;
@@ -186,6 +189,14 @@ export function LiveBoardClient({
             ? "bg-amber-950 text-amber-200 border-amber-700"
             : "bg-amber-100 text-amber-900 border-amber-300",
           accent: "#d97706",
+        };
+      case "ON_BREAK":
+        return {
+          label: "Staff Break",
+          cls: isDark
+            ? "bg-sky-950 text-sky-200 border-sky-700"
+            : "bg-sky-100 text-sky-900 border-sky-300",
+          accent: "#0284c7",
         };
       case "DAY_ENDED":
         return {
@@ -589,6 +600,30 @@ export function LiveBoardClient({
                         Delay: {active.delayReasonLabel}
                       </div>
                     )}
+                  </div>
+                ) : room.phase === "ON_BREAK" && room.breakStartedAt ? (
+                  <div
+                    id={`live-break-card-${room.roomId}`}
+                    className={`rounded-2xl p-4 border-2 flex items-center justify-between gap-3 ${
+                      isDark
+                        ? "bg-sky-950/50 border-sky-700"
+                        : "bg-sky-50 border-sky-300"
+                    }`}
+                  >
+                    <div className="flex items-center gap-3">
+                      <Coffee className="w-8 h-8 text-sky-500" />
+                      <div>
+                        <div className="text-xs font-bold uppercase tracking-wider opacity-80">
+                          Staff Break
+                        </div>
+                        <div className="font-mono text-4xl font-extrabold tabular-nums">
+                          {formatElapsedMMSS(room.breakStartedAt, nowMs)}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="text-right text-xs font-bold opacity-80">
+                      Turnover Paused
+                    </div>
                   </div>
                 ) : room.phase === "TURNING_OVER" && room.lastWheelsOutAt ? (
                   <div

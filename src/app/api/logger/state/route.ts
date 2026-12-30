@@ -67,6 +67,11 @@ export async function GET(request: Request) {
         ? completedCases[completedCases.length - 1]
         : null;
     const isDayEnded = room.dayEndedDate === operationalDate;
+    const isOnBreak =
+      !activeCase &&
+      !isDayEnded &&
+      room.breakDate === operationalDate &&
+      Boolean(room.breakStartedAt);
 
     let liveStatus:
       | "IDLE"
@@ -74,11 +79,14 @@ export async function GET(request: Request) {
       | "SCOPE_ACTIVE"
       | "SCOPE_OUT"
       | "TURNOVER"
+      | "ON_BREAK"
       | "DAY_ENDED" = "IDLE";
     if (activeCase) {
       liveStatus = activeCase.status as "IN_ROOM" | "SCOPE_ACTIVE" | "SCOPE_OUT";
     } else if (isDayEnded) {
       liveStatus = "DAY_ENDED";
+    } else if (isOnBreak) {
+      liveStatus = "ON_BREAK";
     } else if (lastCompletedCase?.wheelsOutAt) {
       liveStatus = "TURNOVER";
     }
@@ -93,6 +101,10 @@ export async function GET(request: Request) {
       sortOrder: room.sortOrder,
       liveStatus,
       isDayEnded,
+      breakStartedAt: isOnBreak ? room.breakStartedAt : null,
+      breakExcludedTurnover: Boolean(
+        lastCompletedCase && room.breakPrecedingCaseId === lastCompletedCase.id
+      ),
       completedTodayCount: completedCases.length,
       totalTodayCount: roomCases.length,
       nextIsFirstCase: roomCases.length === 0,
