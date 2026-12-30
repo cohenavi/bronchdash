@@ -9,6 +9,7 @@ import {
   Building2,
   CalendarX2,
   CheckCircle2,
+  Clock,
   Pause,
   Play,
   RefreshCw,
@@ -1275,6 +1276,137 @@ export function ReportCardClient() {
                     </div>
                   </div>
                 ))}
+              </div>
+            )}
+          </article>
+        );
+      }
+
+      case "phaseBreakdown": {
+        const pb =
+          primaryWin.phaseBreakdown.avgTotalRoomMinutes !== null
+            ? primaryWin.phaseBreakdown
+            : monthly.phaseBreakdown;
+        const segments = [
+          {
+            key: "prep",
+            label: "WI → Ready",
+            sub: "1st Time-Out",
+            minutes: pb.avgWheelsInToReadyMinutes,
+            color: "#0ea5e9",
+          },
+          {
+            key: "readyWait",
+            label: "Ready → Scope",
+            sub: "Pre-Scope Wait",
+            minutes: pb.avgReadyToScopeInMinutes,
+            color: "#f59e0b",
+          },
+          {
+            key: "scope",
+            label: "Scope In → Out",
+            sub: "Procedure",
+            minutes: pb.avgScopeDurationMinutes,
+            color: "#0d9488",
+          },
+          {
+            key: "exit",
+            label: "Scope Out → WO",
+            sub: "Recovery Exit",
+            minutes: pb.avgScopeOutToWheelsOutMinutes,
+            color: "#6366f1",
+          },
+        ];
+        const sumSegments = segments.reduce((acc, s) => acc + (s.minutes ?? 0), 0);
+        return (
+          <article
+            key={w.id}
+            id="kpi-phase-breakdown"
+            className={`rounded-2xl border shadow-xs px-5 py-4 flex flex-col justify-between min-h-0 overflow-hidden ${cardSurface}`}
+          >
+            <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-200/30">
+              <div className="flex items-center gap-2">
+                <Clock className="w-4 h-4 text-teal-500" />
+                <h2
+                  className={`text-sm font-extrabold uppercase tracking-wider ${
+                    isDark ? "text-slate-300" : "text-slate-600"
+                  }`}
+                >
+                  Case Phase Breakdown
+                </h2>
+              </div>
+              <span className="text-[11px] font-bold uppercase text-slate-400 tabular-nums">
+                {pb.avgTotalRoomMinutes !== null
+                  ? `Avg ${pb.avgTotalRoomMinutes.toFixed(1)}m total`
+                  : "No data"}
+              </span>
+            </div>
+
+            {sumSegments <= 0 ? (
+              <div className="flex-1 flex items-center justify-center text-xs text-slate-400">
+                No completed phase timestamps in this period.
+              </div>
+            ) : (
+              <div className="flex-1 flex flex-col justify-center gap-3 pt-2">
+                {/* Stacked 4-phase horizontal bar */}
+                <div
+                  className={`h-6 w-full rounded-xl overflow-hidden flex ${
+                    isDark ? "bg-slate-800" : "bg-slate-100"
+                  }`}
+                >
+                  {segments.map((seg) => {
+                    const val = seg.minutes ?? 0;
+                    if (val <= 0) return null;
+                    const pct = (val / sumSegments) * 100;
+                    return (
+                      <div
+                        key={seg.key}
+                        style={{ width: `${pct}%`, backgroundColor: seg.color }}
+                        title={`${seg.label}: ${val.toFixed(1)}m (${pct.toFixed(0)}%)`}
+                        className="h-full flex items-center justify-center text-[10px] font-extrabold text-white tabular-nums overflow-hidden"
+                      >
+                        {pct >= 14 ? `${val.toFixed(0)}m` : ""}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* 4-phase legend & metrics */}
+                <div className="grid grid-cols-2 gap-2">
+                  {segments.map((seg) => {
+                    const val = seg.minutes;
+                    const pct =
+                      val !== null && sumSegments > 0
+                        ? Math.round((val / sumSegments) * 100)
+                        : null;
+                    return (
+                      <div
+                        key={seg.key}
+                        className={`rounded-xl px-2.5 py-2 border ${
+                          isDark
+                            ? "bg-slate-800/60 border-slate-700"
+                            : "bg-slate-50/80 border-slate-200/80"
+                        }`}
+                      >
+                        <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wide text-slate-400">
+                          <span
+                            className="w-2.5 h-2.5 rounded-full shrink-0"
+                            style={{ backgroundColor: seg.color }}
+                          />
+                          <span className="truncate">{seg.label}</span>
+                        </div>
+                        <div className="mt-0.5 flex items-baseline justify-between gap-1 tabular-nums">
+                          <span className="text-base font-black">
+                            {val !== null ? `${val.toFixed(1)}m` : "—"}
+                          </span>
+                          <span className="text-[11px] font-semibold text-slate-400">
+                            {pct !== null ? `${pct}%` : ""}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             )}
           </article>

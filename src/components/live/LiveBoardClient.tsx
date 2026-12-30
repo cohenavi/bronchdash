@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Activity,
   AlertTriangle,
@@ -16,9 +16,53 @@ import {
   Tablet,
   Timer,
   UserCheck,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
 import { DashboardTheme } from "@/lib/dashboard-config";
 import { formatElapsedMMSS, formatTimeClock } from "@/components/logger/types";
+
+const READY_CHIME_STORAGE_KEY = "bronchdash_live_ready_chime";
+
+function playPatientReadyChime() {
+  if (typeof window === "undefined") return;
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext })
+        .webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+
+    // Gentle, crisp two-tone clinical chime (C6 -> E6)
+    const notes = [
+      { freq: 1046.5, start: 0, duration: 0.22 },
+      { freq: 1318.5, start: 0.16, duration: 0.36 },
+    ];
+    for (const note of notes) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(note.freq, now + note.start);
+      gain.gain.setValueAtTime(0.001, now + note.start);
+      gain.gain.exponentialRampToValueAtTime(0.18, now + note.start + 0.02);
+      gain.gain.exponentialRampToValueAtTime(
+        0.0001,
+        now + note.start + note.duration
+      );
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + note.start);
+      osc.stop(now + note.start + note.duration + 0.02);
+    }
+    setTimeout(() => {
+      void ctx.close().catch(() => {});
+    }, 800);
+  } catch {
+    // Ignore autoplay or audio context errors
+  }
+}
 
 interface LiveRoomBoard {
   roomId: string;
@@ -97,6 +141,35 @@ export function LiveBoardClient({
 }: LiveBoardClientProps) {
   const [data, setData] = useState<LivePayload | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [chimeEnabled, setChimeEnabled] = useState<boolean>(false);
+  const chimeEnabledRef = useRef<boolean>(false);
+  const initializedRoomsRef = useRef<boolean>(false);
+  const seenReadyByRoomRef = useRef<Record<string, string | null>>({});
+
+  useEffect(() => {
+    chimeEnabledRef.current = chimeEnabled;
+  }, [chimeEnabled]);
+
+  useEffect(() => {
+    if (embedded || typeof window === "undefined") return;
+    const saved = window.localStorage.getItem(READY_CHIME_STORAGE_KEY);
+    if (saved === "1") {
+      setChimeEnabled(true);
+      chimeEnabledRef.current = true;
+    }
+  }, [embedded]);
+
+  const handleToggleChime = () => {
+    const next = !chimeEnabled;
+    setChimeEnabled(next);
+    chimeEnabledRef.current = next;
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem(READY_CHIME_STORAGE_KEY, next ? "1" : "0");
+    }
+    if (next) {
+      playPatientReadyChime();
+    }
+  };
 
   const isDark = theme === "dark" || theme === "high_contrast";
   const isHighContrast = theme === "high_contrast";
@@ -109,6 +182,27 @@ export function LiveBoardClient({
       );
       if (!res.ok) return;
       const json: LivePayload = await res.json();
+
+      // Detect newly entered PATIENT READY state to play optional audio chime
+      if (!embedded) {
+        let shouldChime = false;
+        for (const room of json.rooms) {
+          const readyAt =
+            room.phase === "IN_ROOM" && room.activeCase?.patientReadyAt
+              ? room.activeCase.patientReadyAt
+              : null;
+          const prevReadyAt = seenReadyByRoomRef.current[room.roomId] ?? null;
+          if (initializedRoomsRef.current && readyAt && readyAt !== prevReadyAt) {
+            shouldChime = true;
+          }
+          seenReadyByRoomRef.current[room.roomId] = readyAt;
+        }
+        initializedRoomsRef.current = true;
+        if (shouldChime && chimeEnabledRef.current) {
+          playPatientReadyChime();
+        }
+      }
+
       setData(json);
     } catch (err) {
       console.error(err);
@@ -251,6 +345,30 @@ export function LiveBoardClient({
               <span className="font-mono text-sm font-bold text-emerald-300 bg-slate-800 border border-slate-700 px-3 py-1.5 rounded-xl tabular-nums">
                 {nowClock}
               </span>
+
+              <button
+                id="btn-toggle-ready-chime"
+                type="button"
+                onClick={handleToggleChime}
+                className={`h-10 px-3.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 transition-colors ${
+                  chimeEnabled
+                    ? "bg-emerald-600 hover:bg-emerald-500 border-emerald-500 text-white"
+                    : "bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-300"
+                }`}
+                title="Play an optional audio chime when any room becomes Patient Ready"
+              >
+                {chimeEnabled ? (
+                  <>
+                    <Volume2 className="w-4 h-4" />
+                    Ready Chime: On
+                  </>
+                ) : (
+                  <>
+                    <VolumeX className="w-4 h-4 text-slate-400" />
+                    Ready Chime: Off
+                  </>
+                )}
+              </button>
 
               <Link
                 href="/logger"

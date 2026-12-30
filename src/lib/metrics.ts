@@ -150,6 +150,14 @@ export interface WindowMetrics {
     avgWheelsInToReadyMinutes: number | null;
     measuredCount: number;
   };
+  phaseBreakdown: {
+    avgWheelsInToReadyMinutes: number | null;
+    avgReadyToScopeInMinutes: number | null;
+    avgScopeDurationMinutes: number | null;
+    avgScopeOutToWheelsOutMinutes: number | null;
+    avgTotalRoomMinutes: number | null;
+    measuredCount: number;
+  };
   caseContext: CaseContextSummary;
   delayDrivers: {
     totalTagged: number;
@@ -465,14 +473,60 @@ export function computeWindowMetrics(
     }
   }
 
-  // 5a. Pre-Scope Rooming & First Time-Out Prep (Wheels In -> Patient Ready)
+  // 5a. Pre-Scope Rooming & 4-Phase Case Breakdown (Zero-Physician, Zero-PHI)
   const wiToReadyMins: number[] = [];
+  const readyToScopeMins: number[] = [];
+  const scopePhaseMins: number[] = [];
+  const scopeOutToWoMins: number[] = [];
+  const totalRoomMins: number[] = [];
+  let fullPhaseCount = 0;
+
   for (const c of completedCases) {
-    if (!c.patientReadyAt) continue;
-    const gap = diffMinutes(c.wheelsInAt, c.patientReadyAt);
-    if (gap >= 0) wiToReadyMins.push(gap);
+    let hasAll = true;
+    if (c.patientReadyAt) {
+      const gap = diffMinutes(c.wheelsInAt, c.patientReadyAt);
+      if (gap >= 0) wiToReadyMins.push(gap);
+      else hasAll = false;
+    } else {
+      hasAll = false;
+    }
+
+    if (c.patientReadyAt && c.scopeInAt) {
+      const gap = diffMinutes(c.patientReadyAt, c.scopeInAt);
+      if (gap >= 0) readyToScopeMins.push(gap);
+      else hasAll = false;
+    } else {
+      hasAll = false;
+    }
+
+    if (c.scopeInAt && c.scopeOutAt) {
+      const gap = diffMinutes(c.scopeInAt, c.scopeOutAt);
+      if (gap >= 0) scopePhaseMins.push(gap);
+      else hasAll = false;
+    } else {
+      hasAll = false;
+    }
+
+    if (c.scopeOutAt && c.wheelsOutAt) {
+      const gap = diffMinutes(c.scopeOutAt, c.wheelsOutAt);
+      if (gap >= 0) scopeOutToWoMins.push(gap);
+      else hasAll = false;
+    } else {
+      hasAll = false;
+    }
+
+    if (c.wheelsOutAt) {
+      const gap = diffMinutes(c.wheelsInAt, c.wheelsOutAt);
+      if (gap >= 0) totalRoomMins.push(gap);
+    }
+
+    if (hasAll) fullPhaseCount++;
   }
   const wiToReadyMean = computeMean(wiToReadyMins);
+  const readyToScopeMean = computeMean(readyToScopeMins);
+  const scopePhaseMean = computeMean(scopePhaseMins);
+  const scopeOutToWoMean = computeMean(scopeOutToWoMins);
+  const totalRoomMean = computeMean(totalRoomMins);
 
   // 5b. Case Context Breakdown (Outpatient/Inpatient, Add-On, Mod Sed/GA)
   let outpatientCount = 0;
@@ -666,6 +720,19 @@ export function computeWindowMetrics(
       avgWheelsInToReadyMinutes:
         wiToReadyMean !== null ? round1(wiToReadyMean) : null,
       measuredCount: wiToReadyMins.length,
+    },
+    phaseBreakdown: {
+      avgWheelsInToReadyMinutes:
+        wiToReadyMean !== null ? round1(wiToReadyMean) : null,
+      avgReadyToScopeInMinutes:
+        readyToScopeMean !== null ? round1(readyToScopeMean) : null,
+      avgScopeDurationMinutes:
+        scopePhaseMean !== null ? round1(scopePhaseMean) : null,
+      avgScopeOutToWheelsOutMinutes:
+        scopeOutToWoMean !== null ? round1(scopeOutToWoMean) : null,
+      avgTotalRoomMinutes:
+        totalRoomMean !== null ? round1(totalRoomMean) : null,
+      measuredCount: fullPhaseCount,
     },
     caseContext,
     delayDrivers: {

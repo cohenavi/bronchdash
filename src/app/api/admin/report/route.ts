@@ -60,44 +60,98 @@ export async function GET(request: Request) {
     rangeLabel = `Rolling 4 Completed Weeks (${startDate} to ${endDate})`;
   }
 
-  const [settings, rooms, tiers, physicians, cases, cancellations] =
-    await Promise.all([
-      prisma.suiteSettings.findUniqueOrThrow({ where: { id: 1 } }),
-      prisma.room.findMany({
-        orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
-      }),
-      prisma.complexityTier.findMany({
-        orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
-      }),
-      prisma.physician.findMany({
-        orderBy: [{ name: "asc" }],
-      }),
-      prisma.procedureCase.findMany({
-        where: {
-          operationalDate: { gte: startDate, lte: endDate },
-          status: "COMPLETED",
-        },
-        include: {
-          room: true,
-          complexityTier: true,
-          physician: true,
-          delayReason: true,
-        },
-        orderBy: [{ wheelsInAt: "asc" }],
-      }),
-      prisma.cancellationEvent.findMany({
-        where: {
-          operationalDate: { gte: startDate, lte: endDate },
-        },
-        include: { reason: true },
-      }),
-    ]);
+  // Compute equal-length immediately preceding comparison period
+  const startUtc = Date.UTC(
+    Number(startDate.slice(0, 4)),
+    Number(startDate.slice(5, 7)) - 1,
+    Number(startDate.slice(8, 10))
+  );
+  const endUtc = Date.UTC(
+    Number(endDate.slice(0, 4)),
+    Number(endDate.slice(5, 7)) - 1,
+    Number(endDate.slice(8, 10))
+  );
+  const spanDays = Math.max(1, Math.round((endUtc - startUtc) / 86400000) + 1);
+  const priorEndDate = addDaysToOperationalDate(startDate, -1);
+  const priorStartDate = addDaysToOperationalDate(priorEndDate, -(spanDays - 1));
+  const priorRangeLabel = `${priorStartDate} to ${priorEndDate}`;
+
+  const [
+    settings,
+    rooms,
+    tiers,
+    physicians,
+    cases,
+    cancellations,
+    priorCases,
+    priorCancellations,
+  ] = await Promise.all([
+    prisma.suiteSettings.findUniqueOrThrow({ where: { id: 1 } }),
+    prisma.room.findMany({
+      orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+    }),
+    prisma.complexityTier.findMany({
+      orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+    }),
+    prisma.physician.findMany({
+      orderBy: [{ name: "asc" }],
+    }),
+    prisma.procedureCase.findMany({
+      where: {
+        operationalDate: { gte: startDate, lte: endDate },
+        status: "COMPLETED",
+      },
+      include: {
+        room: true,
+        complexityTier: true,
+        physician: true,
+        delayReason: true,
+      },
+      orderBy: [{ wheelsInAt: "asc" }],
+    }),
+    prisma.cancellationEvent.findMany({
+      where: {
+        operationalDate: { gte: startDate, lte: endDate },
+      },
+      include: { reason: true },
+    }),
+    prisma.procedureCase.findMany({
+      where: {
+        operationalDate: { gte: priorStartDate, lte: priorEndDate },
+        status: "COMPLETED",
+      },
+      include: {
+        delayReason: true,
+      },
+      orderBy: [{ wheelsInAt: "asc" }],
+    }),
+    prisma.cancellationEvent.findMany({
+      where: {
+        operationalDate: { gte: priorStartDate, lte: priorEndDate },
+      },
+      include: { reason: true },
+    }),
+  ]);
 
   const activeRooms = rooms.filter((r) => r.isActive);
   const metricGoals = parseMetricGoals(settings.metricGoalsJson);
   const operationalDays = parseOperationalDays(settings.operationalDaysJson);
   const fcotsMilestone =
     settings.fcotsMilestone === "SCOPE_IN" ? "SCOPE_IN" : "WHEELS_IN";
+
+  const metricsConfig = {
+    operationalStartTime: settings.operationalStartTime,
+    operationalEndTime: settings.operationalEndTime,
+    operationalDays,
+    defaultFirstCaseTime: settings.defaultFirstCaseTime,
+    fcotsMilestone,
+    fcotsGraceMinutes: settings.fcotsGraceMinutes,
+    maxTurnoverMinutes: settings.maxTurnoverMinutes,
+    activeRoomCount: Math.max(1, activeRooms.length),
+    metricGoals,
+    complexityTiers: tiers,
+    rooms: activeRooms.map((r) => ({ id: r.id, name: r.name })),
+  } as const;
 
   const metrics = computeWindowMetrics(
     cases.map((c) => ({
@@ -117,19 +171,28 @@ export async function GET(request: Request) {
       label: rangeLabel,
       shortLabel: preset,
     },
+    metricsConfig
+  );
+
+  const priorMetrics = computeWindowMetrics(
+    priorCases.map((c) => ({
+      ...c,
+      delayReasonLabel: c.delayReason?.label ?? null,
+    })),
+    priorCancellations.map((c) => ({
+      id: c.id,
+      operationalDate: c.operationalDate,
+      reasonId: c.reasonId,
+      reasonLabel: c.reason.label,
+      complexityTierId: c.complexityTierId,
+    })),
     {
-      operationalStartTime: settings.operationalStartTime,
-      operationalEndTime: settings.operationalEndTime,
-      operationalDays,
-      defaultFirstCaseTime: settings.defaultFirstCaseTime,
-      fcotsMilestone,
-      fcotsGraceMinutes: settings.fcotsGraceMinutes,
-      maxTurnoverMinutes: settings.maxTurnoverMinutes,
-      activeRoomCount: Math.max(1, activeRooms.length),
-      metricGoals,
-      complexityTiers: tiers,
-      rooms: activeRooms.map((r) => ({ id: r.id, name: r.name })),
-    }
+      startDate: priorStartDate,
+      endDate: priorEndDate,
+      label: priorRangeLabel,
+      shortLabel: "prior",
+    },
+    metricsConfig
   );
 
   const roomBreakdown = activeRooms.map((room) => {
@@ -186,8 +249,12 @@ export async function GET(request: Request) {
       startDate,
       endDate,
       rangeLabel,
+      priorStartDate,
+      priorEndDate,
+      priorRangeLabel,
       goals: metricGoals,
       metrics,
+      priorMetrics,
       roomBreakdown,
       physicianSummary,
     },

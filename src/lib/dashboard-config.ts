@@ -8,7 +8,8 @@ export type DashboardWidgetId =
   | "complications"
   | "roomThroughput"
   | "weeklyScorecard"
-  | "delayDrivers";
+  | "delayDrivers"
+  | "phaseBreakdown";
 
 export type KpiChartStyle = "bar" | "line" | "area" | "none";
 export type MixDisplayStyle = "stacked" | "donut" | "bars";
@@ -121,6 +122,12 @@ export const DASHBOARD_WIDGET_CATALOG: WidgetCatalogEntry[] = [
     description: "Root causes behind late first-case starts and long room turnovers",
     defaultRow: "bottom",
   },
+  {
+    id: "phaseBreakdown",
+    title: "Case Phase Breakdown",
+    description: "Average time spent in Prep, Ready→Scope, Procedure, and Recovery Exit",
+    defaultRow: "bottom",
+  },
 ];
 
 export const DEFAULT_DASHBOARD_CONFIG: DashboardConfig = {
@@ -146,6 +153,7 @@ export const DEFAULT_DASHBOARD_CONFIG: DashboardConfig = {
     { id: "roomThroughput", visible: false, row: "bottom", order: 3, size: "standard" },
     { id: "weeklyScorecard", visible: false, row: "bottom", order: 4, size: "wide" },
     { id: "delayDrivers", visible: false, row: "bottom", order: 5, size: "standard" },
+    { id: "phaseBreakdown", visible: false, row: "bottom", order: 6, size: "standard" },
   ],
 };
 

@@ -57,6 +57,7 @@ function makeCase(overrides: Partial<CaseMetricInput> = {}): CaseMetricInput {
     scheduledStartOverride: overrides.scheduledStartOverride ?? null,
     scheduledBlockMinutes: overrides.scheduledBlockMinutes ?? 45,
     wheelsInAt,
+    patientReadyAt: overrides.patientReadyAt ?? null,
     scopeInAt,
     scopeOutAt,
     wheelsOutAt,
@@ -445,6 +446,44 @@ describe("metrics engine", () => {
       // Weekly FCOTS: [0, 100, 100, 100] -> avg 75 -> delta +25
       expect(rc.deltasVsMonthlyAvg.fcotsPercent).toBe(25);
       expect(evaluateGoalStatus(null, { target: 85, warning: 75 }, "higher_is_better")).toBe("NO_DATA");
+    });
+  });
+
+  describe("Case Phase Breakdown calculation", () => {
+    it("computes average minutes for Wheels In -> Ready -> Scope In -> Scope Out -> Wheels Out", () => {
+      const cases: CaseMetricInput[] = [
+        // Case 1: WI 08:30 -> Ready 08:36 (6m) -> Scope In 08:40 (4m) -> Scope Out 09:20 (40m) -> WO 09:30 (10m) = 60m
+        makeCase({
+          id: "ph-1",
+          operationalDate: "2026-12-14",
+          wheelsInAt: combineDateAndHHMM("2026-12-14", "08:30"),
+          patientReadyAt: combineDateAndHHMM("2026-12-14", "08:36"),
+          scopeInAt: combineDateAndHHMM("2026-12-14", "08:40"),
+          scopeOutAt: combineDateAndHHMM("2026-12-14", "09:20"),
+          wheelsOutAt: combineDateAndHHMM("2026-12-14", "09:30"),
+        }),
+        // Case 2: WI 10:00 -> Ready 10:10 (10m) -> Scope In 10:16 (6m) -> Scope Out 10:46 (30m) -> WO 10:54 (8m) = 54m
+        makeCase({
+          id: "ph-2",
+          operationalDate: "2026-12-14",
+          isFirstCaseOfDay: false,
+          wheelsInAt: combineDateAndHHMM("2026-12-14", "10:00"),
+          patientReadyAt: combineDateAndHHMM("2026-12-14", "10:10"),
+          scopeInAt: combineDateAndHHMM("2026-12-14", "10:16"),
+          scopeOutAt: combineDateAndHHMM("2026-12-14", "10:46"),
+          wheelsOutAt: combineDateAndHHMM("2026-12-14", "10:54"),
+        }),
+      ];
+
+      const res = computeWindowMetrics(cases, [], WEEK_WIN, makeConfig());
+      expect(res.phaseBreakdown).toEqual({
+        avgWheelsInToReadyMinutes: 8,
+        avgReadyToScopeInMinutes: 5,
+        avgScopeDurationMinutes: 35,
+        avgScopeOutToWheelsOutMinutes: 9,
+        avgTotalRoomMinutes: 57,
+        measuredCount: 2,
+      });
     });
   });
 });
