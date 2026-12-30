@@ -2,6 +2,8 @@
 
 BronchDash is a full-stack, locally persisted, **zero-PHI** web application for bronchoscopy suite operations and quality tracking. It pairs a gloved-hand tablet logger (`/logger`) with a zero-scroll 1080p wall-mounted TV Report Card (`/report-card`) and a PIN-protected Admin Settings console (`/settings`).
 
+> **Default Admin Password / PIN:** `1234` *(you can change or disable this anytime in **Admin Settings → Suite Configuration** at `/settings`)*
+
 ## Key Safeguards
 - **Strict Zero-PHI Architecture:** No patient names, MRNs, dates of birth, ages, addresses, or free-text clinical notes exist anywhere in the database schema, API validation (`zod` `.strict()`), CSV exports, or UI. Cases are identified strictly by ephemeral daily room tokens (e.g., `RM1-001`). Attending physician assignments are tracked for internal room monitoring only and are excluded from the wall-mounted TV Dashboard.
 - **Zero External Data Leakage:** Persists locally in embedded SQLite with zero third-party analytics, telemetry, external font CDNs, or cloud API calls.
