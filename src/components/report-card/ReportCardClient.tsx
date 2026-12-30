@@ -1412,6 +1412,135 @@ export function ReportCardClient() {
           </article>
         );
       }
+
+      case "utilizationHeatmap": {
+        // Use 4-week rolling pattern so recurring weekday/hour bottlenecks stand out clearly
+        const hm = monthly.utilizationHeatmap;
+        const cellClass = (pct: number | null) => {
+          if (pct === null || pct <= 0) {
+            return isDark
+              ? "bg-slate-800/70 text-slate-500"
+              : "bg-slate-100 text-slate-400";
+          }
+          if (pct >= 95) return "bg-rose-600 text-white";
+          if (pct >= 85) return "bg-amber-500 text-white";
+          if (pct >= 70) return "bg-emerald-500 text-white";
+          if (pct >= 35) {
+            return isDark
+              ? "bg-teal-800 text-teal-100"
+              : "bg-teal-200 text-teal-950";
+          }
+          return isDark
+            ? "bg-sky-950 text-sky-300"
+            : "bg-sky-100 text-sky-900";
+        };
+
+        return (
+          <article
+            key={w.id}
+            id="kpi-utilization-heatmap"
+            className={`rounded-2xl border shadow-xs px-5 py-4 flex flex-col justify-between min-h-0 overflow-hidden ${cardSurface}`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-200/30">
+              <div className="flex items-center gap-2">
+                <BarChart3 className="w-4 h-4 text-teal-500" />
+                <h2
+                  className={`text-sm font-extrabold uppercase tracking-wider ${
+                    isDark ? "text-slate-300" : "text-slate-600"
+                  }`}
+                >
+                  Utilization Heatmap (4-Wk Pattern)
+                </h2>
+              </div>
+              <div className="flex items-center gap-2 text-[10px] font-bold uppercase tabular-nums">
+                {hm.peakSlot && (
+                  <span className="px-2 py-0.5 rounded-md bg-amber-500/20 text-amber-600 dark:text-amber-300">
+                    Peak: {hm.peakSlot.dayLabel} {hm.peakSlot.hourLabel} ({hm.peakSlot.utilizationPercent.toFixed(0)}%)
+                  </span>
+                )}
+                {hm.quietestSlot && (
+                  <span className="px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-600 dark:text-sky-300">
+                    Low: {hm.quietestSlot.dayLabel} {hm.quietestSlot.hourLabel} ({hm.quietestSlot.utilizationPercent.toFixed(0)}%)
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {hm.rows.length === 0 || hm.hours.length === 0 ? (
+              <div className="flex-1 flex items-center justify-center text-xs text-slate-400">
+                No operational hours data available.
+              </div>
+            ) : (
+              <div className="flex-1 flex flex-col justify-center gap-1.5 pt-2 min-h-0 overflow-x-auto">
+                <div
+                  className="grid gap-1 items-center"
+                  style={{
+                    gridTemplateColumns: `36px repeat(${hm.hours.length}, minmax(26px, 1fr))`,
+                  }}
+                >
+                  <div />
+                  {hm.hours.map((h) => (
+                    <div
+                      key={h.hour}
+                      className="text-center text-[10px] font-bold text-slate-400 tabular-nums"
+                    >
+                      {h.label}
+                    </div>
+                  ))}
+                  {hm.rows.map((row) => (
+                    <div key={row.weekday} className="contents">
+                      <div
+                        className={`text-[11px] font-extrabold ${
+                          isDark ? "text-slate-300" : "text-slate-600"
+                        }`}
+                      >
+                        {row.dayLabel}
+                      </div>
+                      {row.cells.map((cell) => (
+                        <div
+                          key={`${row.weekday}-${cell.hour}`}
+                          title={`${row.dayLabel} ${hm.hours.find((x) => x.hour === cell.hour)?.label ?? ""}: ${cell.utilizationPercent !== null ? `${cell.utilizationPercent.toFixed(0)}%` : "—"} (${cell.caseCount} cases, ${cell.gaCaseCount} GA)`}
+                          className={`h-7 rounded-md flex items-center justify-center text-[10px] font-extrabold tabular-nums ${cellClass(
+                            cell.utilizationPercent
+                          )}`}
+                        >
+                          {cell.utilizationPercent !== null && cell.utilizationPercent > 0
+                            ? `${Math.round(cell.utilizationPercent)}%`
+                            : "·"}
+                        </div>
+                      ))}
+                    </div>
+                  ))}
+                </div>
+
+                {/* Compact color legend */}
+                <div className="flex items-center justify-end gap-2.5 pt-1 text-[10px] font-semibold text-slate-400">
+                  <span className="inline-flex items-center gap-1">
+                    <span className="w-2.5 h-2.5 rounded-xs bg-sky-100 border border-sky-300 inline-block" />
+                    &lt;35%
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <span className="w-2.5 h-2.5 rounded-xs bg-teal-200 inline-block" />
+                    35–69%
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <span className="w-2.5 h-2.5 rounded-xs bg-emerald-500 inline-block" />
+                    70–84%
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <span className="w-2.5 h-2.5 rounded-xs bg-amber-500 inline-block" />
+                    85–94%
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <span className="w-2.5 h-2.5 rounded-xs bg-rose-600 inline-block" />
+                    95%+
+                  </span>
+                </div>
+              </div>
+            )}
+          </article>
+        );
+      }
     }
   };
 

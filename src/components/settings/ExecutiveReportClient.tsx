@@ -589,6 +589,132 @@ export function ExecutiveReportClient() {
               );
             })()}
 
+            {/* Day-of-Week × Hour-of-Day Utilization Heatmap */}
+            {(() => {
+              const hm = data.metrics.utilizationHeatmap;
+              const cellStyle = (pct: number | null) => {
+                if (pct === null || pct <= 0) {
+                  return "bg-slate-100 text-slate-400";
+                }
+                if (pct >= 95) return "bg-rose-600 text-white";
+                if (pct >= 85) return "bg-amber-500 text-white";
+                if (pct >= 70) return "bg-emerald-500 text-white";
+                if (pct >= 35) return "bg-teal-200 text-teal-950";
+                return "bg-sky-100 text-sky-900";
+              };
+              return (
+                <section id="executive-report-utilization-heatmap">
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+                    <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
+                      Day-of-Week × Hour-of-Day Utilization Heatmap (Room Load &amp; GA Staffing)
+                    </h3>
+                    <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold tabular-nums">
+                      {hm.peakSlot && (
+                        <span className="px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-900">
+                          Peak: {hm.peakSlot.dayLabel} {hm.peakSlot.hourLabel} (
+                          {hm.peakSlot.utilizationPercent.toFixed(0)}%)
+                        </span>
+                      )}
+                      {hm.quietestSlot && (
+                        <span className="px-2 py-0.5 rounded-md bg-sky-50 border border-sky-200 text-sky-900">
+                          Quietest: {hm.quietestSlot.dayLabel} {hm.quietestSlot.hourLabel} (
+                          {hm.quietestSlot.utilizationPercent.toFixed(0)}%)
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {hm.rows.length > 0 && hm.hours.length > 0 ? (
+                    <div className="rounded-2xl border border-slate-200 p-3.5 bg-slate-50/40 space-y-2 overflow-x-auto">
+                      <div
+                        className="grid gap-1.5 items-center"
+                        style={{
+                          gridTemplateColumns: `46px repeat(${hm.hours.length}, minmax(44px, 1fr))`,
+                        }}
+                      >
+                        <div />
+                        {hm.hours.map((h) => (
+                          <div
+                            key={h.hour}
+                            className="text-center text-[10px] font-bold uppercase text-slate-500 tabular-nums"
+                          >
+                            {h.label}
+                          </div>
+                        ))}
+                        {hm.rows.map((row) => (
+                          <div key={row.weekday} className="contents">
+                            <div className="text-xs font-extrabold text-slate-700">
+                              {row.dayLabel}
+                            </div>
+                            {row.cells.map((cell) => {
+                              const hourLabel =
+                                hm.hours.find((x) => x.hour === cell.hour)?.label ?? "";
+                              return (
+                                <div
+                                  key={`${row.weekday}-${cell.hour}`}
+                                  title={`${row.dayLabel} ${hourLabel}: ${
+                                    cell.utilizationPercent !== null
+                                      ? `${cell.utilizationPercent.toFixed(1)}%`
+                                      : "—"
+                                  } (${cell.caseCount} cases, ${cell.gaCaseCount} GA)`}
+                                  className={`rounded-lg py-1.5 px-1 text-center leading-tight tabular-nums ${cellStyle(
+                                    cell.utilizationPercent
+                                  )}`}
+                                >
+                                  <div className="text-[11px] font-black">
+                                    {cell.utilizationPercent !== null &&
+                                    cell.utilizationPercent > 0
+                                      ? `${Math.round(cell.utilizationPercent)}%`
+                                      : "—"}
+                                  </div>
+                                  {cell.gaCaseCount > 0 && (
+                                    <div className="text-[9px] font-bold opacity-85">
+                                      {cell.gaCaseCount} GA
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        ))}
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[10px] font-semibold text-slate-500">
+                        <span>
+                          % of active room-minutes occupied per hour (sub-label shows GA case overlap count)
+                        </span>
+                        <div className="flex items-center gap-2.5">
+                          <span className="inline-flex items-center gap-1">
+                            <span className="w-2.5 h-2.5 rounded-xs bg-sky-100 border border-sky-300 inline-block" />
+                            &lt;35%
+                          </span>
+                          <span className="inline-flex items-center gap-1">
+                            <span className="w-2.5 h-2.5 rounded-xs bg-teal-200 inline-block" />
+                            35–69%
+                          </span>
+                          <span className="inline-flex items-center gap-1">
+                            <span className="w-2.5 h-2.5 rounded-xs bg-emerald-500 inline-block" />
+                            70–84%
+                          </span>
+                          <span className="inline-flex items-center gap-1">
+                            <span className="w-2.5 h-2.5 rounded-xs bg-amber-500 inline-block" />
+                            85–94%
+                          </span>
+                          <span className="inline-flex items-center gap-1">
+                            <span className="w-2.5 h-2.5 rounded-xs bg-rose-600 inline-block" />
+                            95%+
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="text-xs text-slate-500 italic">
+                      No operational hours data available in this period.
+                    </p>
+                  )}
+                </section>
+              );
+            })()}
+
             {/* Procedure Mix & Case Context Side-by-Side */}
             <section className="grid grid-cols-1 md:grid-cols-2 gap-6">
               <div>

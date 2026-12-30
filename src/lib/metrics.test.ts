@@ -62,6 +62,7 @@ function makeCase(overrides: Partial<CaseMetricInput> = {}): CaseMetricInput {
     scopeOutAt,
     wheelsOutAt,
     turnoverExcludedForBreak: overrides.turnoverExcludedForBreak ?? false,
+    anesthesiaType: overrides.anesthesiaType,
     status: overrides.status ?? "COMPLETED",
     complicationPneumothorax: overrides.complicationPneumothorax ?? false,
     bleedingNashvilleGrade: overrides.bleedingNashvilleGrade ?? null,
@@ -484,6 +485,68 @@ describe("metrics engine", () => {
         avgTotalRoomMinutes: 57,
         measuredCount: 2,
       });
+    });
+  });
+
+  describe("Day-of-Week x Hour-of-Day Utilization Heatmap", () => {
+    it("computes per-weekday hourly utilization percentages, GA counts, and peak/quietest slots", () => {
+      // 2 active rooms, operational 08:00-12:00 (4 full hourly slots: 8a, 9a, 10a, 11a)
+      // On Monday 2026-12-14:
+      //   Room 1: 08:00-09:30 (60m in 8a, 30m in 9a) GA
+      //   Room 2: 08:00-09:00 (60m in 8a) MOD_SED
+      // -> Mon 8a: 120m occupied / (1 * 2 * 60 = 120m available) = 100%, 2 cases, 1 GA
+      // -> Mon 9a: 30m occupied / 120m available = 25%, 1 case, 1 GA
+      const cases: CaseMetricInput[] = [
+        makeCase({
+          id: "hm-1",
+          operationalDate: "2026-12-14",
+          roomId: "rm1",
+          anesthesiaType: "GA",
+          wheelsInAt: combineDateAndHHMM("2026-12-14", "08:00"),
+          wheelsOutAt: combineDateAndHHMM("2026-12-14", "09:30"),
+        }),
+        makeCase({
+          id: "hm-2",
+          operationalDate: "2026-12-14",
+          roomId: "rm2",
+          anesthesiaType: "MOD_SED",
+          wheelsInAt: combineDateAndHHMM("2026-12-14", "08:00"),
+          wheelsOutAt: combineDateAndHHMM("2026-12-14", "09:00"),
+        }),
+      ];
+
+      const res = computeWindowMetrics(
+        cases,
+        [],
+        WEEK_WIN,
+        makeConfig({
+          activeRoomCount: 2,
+          operationalStartTime: "08:00",
+          operationalEndTime: "12:00",
+          operationalDays: [1, 2, 3, 4, 5],
+        })
+      );
+
+      expect(res.utilizationHeatmap.hours.map((h) => h.label)).toEqual([
+        "8a",
+        "9a",
+        "10a",
+        "11a",
+      ]);
+      const monRow = res.utilizationHeatmap.rows.find((r) => r.weekday === 1)!;
+      const mon8a = monRow.cells.find((c) => c.hour === 8)!;
+      const mon9a = monRow.cells.find((c) => c.hour === 9)!;
+      expect(mon8a.utilizationPercent).toBe(100);
+      expect(mon8a.caseCount).toBe(2);
+      expect(mon8a.gaCaseCount).toBe(1);
+      expect(mon9a.utilizationPercent).toBe(25);
+      expect(mon9a.gaCaseCount).toBe(1);
+      expect(res.utilizationHeatmap.peakSlot).toEqual({
+        dayLabel: "Mon",
+        hourLabel: "8a",
+        utilizationPercent: 100,
+      });
+      expect(res.utilizationHeatmap.quietestSlot?.utilizationPercent).toBe(0);
     });
   });
 });

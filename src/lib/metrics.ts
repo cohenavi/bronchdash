@@ -158,6 +158,24 @@ export interface WindowMetrics {
     avgTotalRoomMinutes: number | null;
     measuredCount: number;
   };
+  utilizationHeatmap: {
+    hours: Array<{ hour: number; label: string }>;
+    rows: Array<{
+      weekday: number;
+      dayLabel: string;
+      dayOccurrences: number;
+      cells: Array<{
+        hour: number;
+        occupiedMinutes: number;
+        availableMinutes: number;
+        utilizationPercent: number | null;
+        caseCount: number;
+        gaCaseCount: number;
+      }>;
+    }>;
+    peakSlot: { dayLabel: string; hourLabel: string; utilizationPercent: number } | null;
+    quietestSlot: { dayLabel: string; hourLabel: string; utilizationPercent: number } | null;
+  };
   caseContext: CaseContextSummary;
   delayDrivers: {
     totalTagged: number;
@@ -528,6 +546,142 @@ export function computeWindowMetrics(
   const scopeOutToWoMean = computeMean(scopeOutToWoMins);
   const totalRoomMean = computeMean(totalRoomMins);
 
+  // 5a-2. Day-of-Week × Hour-of-Day Utilization Heatmap (Zero-PHI, Zero-Physician)
+  const WEEKDAY_LABELS: Record<number, string> = {
+    1: "Mon",
+    2: "Tue",
+    3: "Wed",
+    4: "Thu",
+    5: "Fri",
+    6: "Sat",
+    7: "Sun",
+  };
+  const formatHourShort = (h: number) => {
+    if (h === 0) return "12a";
+    if (h < 12) return `${h}a`;
+    if (h === 12) return "12p";
+    return `${h - 12}p`;
+  };
+
+  const opStartMin = parseHHMMToMinutes(config.operationalStartTime);
+  const opEndMin = Math.max(opStartMin + 60, parseHHMMToMinutes(config.operationalEndTime));
+  const startHour = Math.max(0, Math.floor(opStartMin / 60));
+  const endHourExclusive = Math.min(24, Math.ceil(opEndMin / 60));
+  const heatmapHours: Array<{ hour: number; label: string; slotOpMinutes: number }> = [];
+  for (let h = startHour; h < endHourExclusive; h++) {
+    const slotStart = h * 60;
+    const slotEnd = (h + 1) * 60;
+    const overlap = Math.max(0, Math.min(opEndMin, slotEnd) - Math.max(opStartMin, slotStart));
+    if (overlap > 0) {
+      heatmapHours.push({ hour: h, label: formatHourShort(h), slotOpMinutes: overlap });
+    }
+  }
+
+  const weekdayOccurrences = new Map<number, number>();
+  for (const d of datesInWindow) {
+    const wd = getIsoWeekday(d);
+    if (operationalDaysSet.has(wd) || activeDatesWithCases.has(d)) {
+      weekdayOccurrences.set(wd, (weekdayOccurrences.get(wd) ?? 0) + 1);
+    }
+  }
+
+  const sortedWeekdays = Array.from(
+    new Set([...config.operationalDays, ...Array.from(weekdayOccurrences.keys())])
+  ).sort((a, b) => a - b);
+
+  // Pre-accumulate per (weekday, hour)
+  const cellAccum = new Map<
+    string,
+    { occupiedMinutes: number; caseCount: number; gaCaseCount: number }
+  >();
+  for (const c of completedCases) {
+    if (!c.wheelsOutAt) continue;
+    const wd = getIsoWeekday(c.operationalDate);
+    const dayMidnightMs = combineDateAndHHMM(c.operationalDate, "00:00").getTime();
+    const caseStartMs = c.wheelsInAt.getTime();
+    const caseEndMs = c.wheelsOutAt.getTime();
+    if (caseEndMs <= caseStartMs) continue;
+    const isGa = (c.anesthesiaType ?? "MOD_SED") === "GA";
+
+    for (const hInfo of heatmapHours) {
+      const slotStartMs = dayMidnightMs + hInfo.hour * 3600000;
+      const slotEndMs = slotStartMs + 3600000;
+      const overlapMs = Math.min(caseEndMs, slotEndMs) - Math.max(caseStartMs, slotStartMs);
+      if (overlapMs > 0) {
+        const key = `${wd}::${hInfo.hour}`;
+        const acc = cellAccum.get(key) ?? {
+          occupiedMinutes: 0,
+          caseCount: 0,
+          gaCaseCount: 0,
+        };
+        acc.occupiedMinutes += overlapMs / 60000;
+        acc.caseCount += 1;
+        if (isGa) acc.gaCaseCount += 1;
+        cellAccum.set(key, acc);
+      }
+    }
+  }
+
+  const roomMultiplier = Math.max(1, config.activeRoomCount);
+  let peakSlot: { dayLabel: string; hourLabel: string; utilizationPercent: number } | null = null;
+  let quietestSlot: { dayLabel: string; hourLabel: string; utilizationPercent: number } | null = null;
+
+  const heatmapRows = sortedWeekdays.map((wd) => {
+    const dayLabel = WEEKDAY_LABELS[wd] ?? `D${wd}`;
+    const dayOcc = weekdayOccurrences.get(wd) ?? 0;
+    const cells = heatmapHours.map((hInfo) => {
+      const acc = cellAccum.get(`${wd}::${hInfo.hour}`);
+      const occMin = round1(acc?.occupiedMinutes ?? 0);
+      const availMin = round1(dayOcc * roomMultiplier * hInfo.slotOpMinutes);
+      const utilPct =
+        availMin > 0 ? round1((occMin / availMin) * 100) : null;
+
+      if (utilPct !== null && totalCompleted > 0) {
+        if (!peakSlot || utilPct > peakSlot.utilizationPercent) {
+          peakSlot = {
+            dayLabel,
+            hourLabel: hInfo.label,
+            utilizationPercent: utilPct,
+          };
+        }
+        // Prefer full operational hours (60m) for quietest slot if available
+        if (
+          hInfo.slotOpMinutes >= 45 &&
+          (!quietestSlot || utilPct < quietestSlot.utilizationPercent)
+        ) {
+          quietestSlot = {
+            dayLabel,
+            hourLabel: hInfo.label,
+            utilizationPercent: utilPct,
+          };
+        }
+      }
+
+      return {
+        hour: hInfo.hour,
+        occupiedMinutes: occMin,
+        availableMinutes: availMin,
+        utilizationPercent: utilPct,
+        caseCount: acc?.caseCount ?? 0,
+        gaCaseCount: acc?.gaCaseCount ?? 0,
+      };
+    });
+
+    return {
+      weekday: wd,
+      dayLabel,
+      dayOccurrences: dayOcc,
+      cells,
+    };
+  });
+
+  const utilizationHeatmap = {
+    hours: heatmapHours.map(({ hour, label }) => ({ hour, label })),
+    rows: heatmapRows,
+    peakSlot,
+    quietestSlot,
+  };
+
   // 5b. Case Context Breakdown (Outpatient/Inpatient, Add-On, Mod Sed/GA)
   let outpatientCount = 0;
   let inpatientCount = 0;
@@ -734,6 +888,7 @@ export function computeWindowMetrics(
         totalRoomMean !== null ? round1(totalRoomMean) : null,
       measuredCount: fullPhaseCount,
     },
+    utilizationHeatmap,
     caseContext,
     delayDrivers: {
       totalTagged: totalDelayTagged,

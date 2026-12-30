@@ -219,6 +219,7 @@ export const dashboardWidgetConfigSchema = z
       "weeklyScorecard",
       "delayDrivers",
       "phaseBreakdown",
+      "utilizationHeatmap",
     ]),
     visible: z.boolean(),
     row: z.enum(["top", "bottom"]),

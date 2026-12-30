@@ -9,7 +9,8 @@ export type DashboardWidgetId =
   | "roomThroughput"
   | "weeklyScorecard"
   | "delayDrivers"
-  | "phaseBreakdown";
+  | "phaseBreakdown"
+  | "utilizationHeatmap";
 
 export type KpiChartStyle = "bar" | "line" | "area" | "none";
 export type MixDisplayStyle = "stacked" | "donut" | "bars";
@@ -128,6 +129,12 @@ export const DASHBOARD_WIDGET_CATALOG: WidgetCatalogEntry[] = [
     description: "Average time spent in Prep, Ready→Scope, Procedure, and Recovery Exit",
     defaultRow: "bottom",
   },
+  {
+    id: "utilizationHeatmap",
+    title: "Utilization Heatmap (Day × Hour)",
+    description: "Hourly room load by weekday to spot overloaded vs. underutilized blocks",
+    defaultRow: "bottom",
+  },
 ];
 
 export const DEFAULT_DASHBOARD_CONFIG: DashboardConfig = {
@@ -154,6 +161,7 @@ export const DEFAULT_DASHBOARD_CONFIG: DashboardConfig = {
     { id: "weeklyScorecard", visible: false, row: "bottom", order: 4, size: "wide" },
     { id: "delayDrivers", visible: false, row: "bottom", order: 5, size: "standard" },
     { id: "phaseBreakdown", visible: false, row: "bottom", order: 6, size: "standard" },
+    { id: "utilizationHeatmap", visible: false, row: "bottom", order: 7, size: "wide" },
   ],
 };
 
