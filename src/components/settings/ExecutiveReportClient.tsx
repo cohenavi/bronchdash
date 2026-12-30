@@ -202,7 +202,7 @@ export function ExecutiveReportClient() {
               className="w-4 h-4 accent-slate-900"
             />
             <UserCheck className="w-4 h-4 text-sky-700" />
-            Include Admin-Only Physician Summary
+            Include Physician Summary
           </label>
         </div>
       </div>
@@ -556,7 +556,7 @@ export function ExecutiveReportClient() {
               >
                 <div className="flex items-center justify-between mb-2.5">
                   <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
-                    7. Attending Physician Room Monitoring (Admin-Only · Excluded from TV)
+                    7. Attending Physician Room Monitoring
                   </h3>
                 </div>
                 <table className="w-full text-xs border-collapse border border-slate-200 tabular-nums">
