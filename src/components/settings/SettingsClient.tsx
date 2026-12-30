@@ -761,12 +761,22 @@ export function SettingsClient() {
                 </select>
               </div>
               <div>
-                <label
-                  htmlFor="input-fcots-grace"
-                  className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5"
-                >
-                  FCOTS Grace (min)
-                </label>
+                <div className="relative group inline-block mb-1.5">
+                  <label
+                    htmlFor="input-fcots-grace"
+                    aria-describedby="tooltip-fcots-grace"
+                    className="block text-xs font-bold uppercase tracking-wider text-slate-600 cursor-help underline decoration-dotted decoration-slate-400 underline-offset-4 hover:text-slate-900 transition-colors"
+                  >
+                    FCOTS Grace (min)
+                  </label>
+                  <div
+                    id="tooltip-fcots-grace"
+                    role="tooltip"
+                    className="pointer-events-none opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-opacity duration-150 absolute bottom-full left-0 mb-2 w-72 rounded-xl bg-slate-900 text-slate-100 text-xs font-normal normal-case tracking-normal leading-relaxed p-3 shadow-lg z-40 border border-slate-700"
+                  >
+                    Buffer minutes added after the scheduled First Case start time (or per-case override) before the case is marked <span className="font-semibold text-white">Late</span>. Set to <span className="font-semibold text-white">0</span> for strict on-time scoring.
+                  </div>
+                </div>
                 <input
                   id="input-fcots-grace"
                   type="number"
