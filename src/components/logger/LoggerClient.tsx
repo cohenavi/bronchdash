@@ -1131,9 +1131,9 @@ export function LoggerClient() {
               id="btn-log-cancellation"
               type="button"
               onClick={() => setCancelModalOpen(true)}
-              className="min-h-[48px] px-4 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-sm flex items-center gap-2 shadow-sm"
+              className="min-h-[48px] px-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-sm flex items-center gap-2 border border-slate-700 hover:border-rose-400/50 transition-colors"
             >
-              <CalendarX2 className="w-4 h-4" />
+              <CalendarX2 className="w-4 h-4 text-rose-400" />
               Log Cancellation / No-Show
             </button>
 
