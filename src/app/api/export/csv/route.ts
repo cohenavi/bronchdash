@@ -4,12 +4,36 @@ import { ensureSuiteBootstrap, prisma } from "@/lib/db";
 import { parseMetricGoals, parseOperationalDays } from "@/lib/defaults";
 import { computeWindowMetrics } from "@/lib/metrics";
 import {
+  addDaysToOperationalDate,
   diffMinutes,
   formatOperationalDate,
   getCompletedWeekWindows,
+  getIsoWeekday,
+  WeekWindow,
 } from "@/lib/time";
 
 export const dynamic = "force-dynamic";
+
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function buildRangeWeekWindows(fromDate: string, toDate: string): WeekWindow[] {
+  const windows: WeekWindow[] = [];
+  let cursor = fromDate;
+  while (cursor <= toDate && windows.length < 104) {
+    const dow = getIsoWeekday(cursor); // 1=Mon..7=Sun
+    const daysToSunday = 7 - dow;
+    const sunday = addDaysToOperationalDate(cursor, daysToSunday);
+    const endDate = sunday < toDate ? sunday : toDate;
+    windows.push({
+      startDate: cursor,
+      endDate,
+      label: `${cursor} to ${endDate}`,
+      shortLabel: cursor,
+    });
+    cursor = addDaysToOperationalDate(endDate, 1);
+  }
+  return windows;
+}
 
 function csvCell(val: unknown): string {
   if (val === null || val === undefined) return "";
@@ -35,10 +59,51 @@ export async function GET(request: Request) {
   await ensureSuiteBootstrap();
   const url = new URL(request.url);
   const type = url.searchParams.get("type") ?? "cases";
+  const fromParam = url.searchParams.get("from")?.trim() || null;
+  const toParam = url.searchParams.get("to")?.trim() || null;
   const today = formatOperationalDate(new Date());
+
+  if (fromParam && !DATE_RE.test(fromParam)) {
+    return NextResponse.json(
+      { error: "Invalid 'from' date; expected YYYY-MM-DD" },
+      { status: 400 }
+    );
+  }
+  if (toParam && !DATE_RE.test(toParam)) {
+    return NextResponse.json(
+      { error: "Invalid 'to' date; expected YYYY-MM-DD" },
+      { status: 400 }
+    );
+  }
+  if (fromParam && toParam && fromParam > toParam) {
+    return NextResponse.json(
+      { error: "'from' date must be on or before 'to' date" },
+      { status: 400 }
+    );
+  }
+
+  const dateWhere =
+    fromParam || toParam
+      ? {
+          operationalDate: {
+            ...(fromParam ? { gte: fromParam } : {}),
+            ...(toParam ? { lte: toParam } : {}),
+          },
+        }
+      : undefined;
+
+  const fileRangeSuffix =
+    fromParam && toParam
+      ? `${fromParam}_to_${toParam}`
+      : fromParam
+      ? `from_${fromParam}`
+      : toParam
+      ? `through_${toParam}`
+      : today;
 
   if (type === "cases") {
     const cases = await prisma.procedureCase.findMany({
+      where: dateWhere,
       include: { room: true, complexityTier: true, physician: true, delayReason: true },
       orderBy: [{ operationalDate: "desc" }, { wheelsInAt: "asc" }],
     });
@@ -139,7 +204,7 @@ export async function GET(request: Request) {
     return new NextResponse(csv, {
       headers: {
         "Content-Type": "text/csv; charset=utf-8",
-        "Content-Disposition": `attachment; filename="bronchdash-cases-deidentified-${today}.csv"`,
+        "Content-Disposition": `attachment; filename="bronchdash-cases-deidentified-${fileRangeSuffix}.csv"`,
         "Cache-Control": "no-store",
       },
     });
@@ -147,6 +212,7 @@ export async function GET(request: Request) {
 
   if (type === "cancellations") {
     const events = await prisma.cancellationEvent.findMany({
+      where: dateWhere,
       include: { reason: true, complexityTier: true },
       orderBy: [{ operationalDate: "desc" }, { loggedAt: "desc" }],
     });
@@ -170,16 +236,22 @@ export async function GET(request: Request) {
     return new NextResponse(csv, {
       headers: {
         "Content-Type": "text/csv; charset=utf-8",
-        "Content-Disposition": `attachment; filename="bronchdash-cancellations-deidentified-${today}.csv"`,
+        "Content-Disposition": `attachment; filename="bronchdash-cancellations-deidentified-${fileRangeSuffix}.csv"`,
         "Cache-Control": "no-store",
       },
     });
   }
 
   if (type === "weekly") {
-    const windows = getCompletedWeekWindows(today, 8);
-    const earliest = windows[0].startDate;
-    const latest = windows[windows.length - 1].endDate;
+    const windows =
+      fromParam || toParam
+        ? buildRangeWeekWindows(
+            fromParam ?? addDaysToOperationalDate(toParam ?? today, -55),
+            toParam ?? today
+          )
+        : getCompletedWeekWindows(today, 8);
+    const earliest = windows[0]?.startDate ?? today;
+    const latest = windows[windows.length - 1]?.endDate ?? today;
 
     const [settings, activeRooms, tiers, cases, cancellations] = await Promise.all([
       prisma.suiteSettings.findUniqueOrThrow({ where: { id: 1 } }),
@@ -275,7 +347,7 @@ export async function GET(request: Request) {
     return new NextResponse(csv, {
       headers: {
         "Content-Type": "text/csv; charset=utf-8",
-        "Content-Disposition": `attachment; filename="bronchdash-weekly-summary-${today}.csv"`,
+        "Content-Disposition": `attachment; filename="bronchdash-weekly-summary-${fileRangeSuffix}.csv"`,
         "Cache-Control": "no-store",
       },
     });

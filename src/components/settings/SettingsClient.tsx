@@ -156,6 +156,10 @@ export function SettingsClient() {
   const [newDelayLabel, setNewDelayLabel] = useState("");
   const [newDelayCategory, setNewDelayCategory] = useState<"BOTH" | "FCOTS" | "TURNOVER">("BOTH");
 
+  // CSV export date range (optional — blank means all dates / default rolling 8 weeks)
+  const [exportFrom, setExportFrom] = useState("");
+  const [exportTo, setExportTo] = useState("");
+
   // Seed confirmation
   const [confirmSeed, setConfirmSeed] = useState(false);
 
@@ -1588,34 +1592,180 @@ export function SettingsClient() {
               </h2>
             </div>
             <p className="text-xs text-slate-500">
-              Download strictly zero-PHI tables for pulmonary quality committee review.
+              Download strictly zero-PHI tables for pulmonary quality committee review. Leave dates blank to export all records (or rolling 8 weeks for Weekly KPI Summary).
             </p>
-            <div className="flex flex-col gap-2.5">
-              <a
-                id="export-csv-cases"
-                href="/api/export/csv?type=cases"
-                className="h-11 px-4 rounded-xl border border-slate-300 hover:bg-slate-50 font-bold text-sm text-slate-800 flex items-center justify-between"
-              >
-                <span>Case Logs CSV (Anonymous Codes + Timestamps)</span>
-                <Download className="w-4 h-4 text-slate-600" />
-              </a>
-              <a
-                id="export-csv-cancellations"
-                href="/api/export/csv?type=cancellations"
-                className="h-11 px-4 rounded-xl border border-slate-300 hover:bg-slate-50 font-bold text-sm text-slate-800 flex items-center justify-between"
-              >
-                <span>Same-Day Cancellations CSV</span>
-                <Download className="w-4 h-4 text-slate-600" />
-              </a>
-              <a
-                id="export-csv-weekly"
-                href="/api/export/csv?type=weekly"
-                className="h-11 px-4 rounded-xl border border-slate-300 hover:bg-slate-50 font-bold text-sm text-slate-800 flex items-center justify-between"
-              >
-                <span>Weekly KPI Summary CSV (Rolling 8 Weeks)</span>
-                <Download className="w-4 h-4 text-slate-600" />
-              </a>
-            </div>
+            {(() => {
+              const todayLocal = (() => {
+                const d = new Date();
+                return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+              })();
+              const shiftDays = (days: number) => {
+                const d = new Date();
+                d.setDate(d.getDate() + days);
+                return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+              };
+              const invalidRange = Boolean(exportFrom && exportTo && exportFrom > exportTo);
+              const buildExportUrl = (type: "cases" | "cancellations" | "weekly") => {
+                const params = new URLSearchParams({ type });
+                if (exportFrom) params.set("from", exportFrom);
+                if (exportTo) params.set("to", exportTo);
+                return `/api/export/csv?${params.toString()}`;
+              };
+              const rangeActive = Boolean(exportFrom || exportTo);
+              const rangeLabel = rangeActive
+                ? `${exportFrom || "Start"} → ${exportTo || "Today"}`
+                : null;
+
+              return (
+                <>
+                  <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                        Date Range (Optional)
+                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          id="btn-export-preset-all"
+                          type="button"
+                          onClick={() => {
+                            setExportFrom("");
+                            setExportTo("");
+                          }}
+                          className={`px-2 py-1 rounded-lg text-[11px] font-bold border transition-colors ${
+                            !rangeActive
+                              ? "bg-slate-900 border-slate-900 text-white"
+                              : "bg-white border-slate-200 text-slate-600 hover:bg-slate-100"
+                          }`}
+                        >
+                          All
+                        </button>
+                        <button
+                          id="btn-export-preset-7d"
+                          type="button"
+                          onClick={() => {
+                            setExportFrom(shiftDays(-6));
+                            setExportTo(todayLocal);
+                          }}
+                          className="px-2 py-1 rounded-lg text-[11px] font-bold border bg-white border-slate-200 text-slate-600 hover:bg-slate-100"
+                        >
+                          Last 7d
+                        </button>
+                        <button
+                          id="btn-export-preset-30d"
+                          type="button"
+                          onClick={() => {
+                            setExportFrom(shiftDays(-29));
+                            setExportTo(todayLocal);
+                          }}
+                          className="px-2 py-1 rounded-lg text-[11px] font-bold border bg-white border-slate-200 text-slate-600 hover:bg-slate-100"
+                        >
+                          Last 30d
+                        </button>
+                        <button
+                          id="btn-export-preset-ytd"
+                          type="button"
+                          onClick={() => {
+                            setExportFrom(`${todayLocal.slice(0, 4)}-01-01`);
+                            setExportTo(todayLocal);
+                          }}
+                          className="px-2 py-1 rounded-lg text-[11px] font-bold border bg-white border-slate-200 text-slate-600 hover:bg-slate-100"
+                        >
+                          YTD
+                        </button>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <div>
+                        <label
+                          htmlFor="input-export-from"
+                          className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1"
+                        >
+                          From
+                        </label>
+                        <input
+                          id="input-export-from"
+                          type="date"
+                          value={exportFrom}
+                          onChange={(e) => setExportFrom(e.target.value)}
+                          className="w-full h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-mono font-bold text-slate-900"
+                        />
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="input-export-to"
+                          className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1"
+                        >
+                          To
+                        </label>
+                        <input
+                          id="input-export-to"
+                          type="date"
+                          value={exportTo}
+                          onChange={(e) => setExportTo(e.target.value)}
+                          className="w-full h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-mono font-bold text-slate-900"
+                        />
+                      </div>
+                    </div>
+                    {invalidRange && (
+                      <p className="text-xs font-bold text-rose-600">
+                        Start date must be on or before end date.
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="flex flex-col gap-2.5">
+                    <a
+                      id="export-csv-cases"
+                      href={invalidRange ? undefined : buildExportUrl("cases")}
+                      aria-disabled={invalidRange}
+                      onClick={(e) => {
+                        if (invalidRange) e.preventDefault();
+                      }}
+                      className={`h-11 px-4 rounded-xl border border-slate-300 font-bold text-sm text-slate-800 flex items-center justify-between ${
+                        invalidRange ? "opacity-45 cursor-not-allowed" : "hover:bg-slate-50"
+                      }`}
+                    >
+                      <span>
+                        Case Logs CSV{rangeLabel ? ` (${rangeLabel})` : " (All Dates)"}
+                      </span>
+                      <Download className="w-4 h-4 text-slate-600 shrink-0" />
+                    </a>
+                    <a
+                      id="export-csv-cancellations"
+                      href={invalidRange ? undefined : buildExportUrl("cancellations")}
+                      aria-disabled={invalidRange}
+                      onClick={(e) => {
+                        if (invalidRange) e.preventDefault();
+                      }}
+                      className={`h-11 px-4 rounded-xl border border-slate-300 font-bold text-sm text-slate-800 flex items-center justify-between ${
+                        invalidRange ? "opacity-45 cursor-not-allowed" : "hover:bg-slate-50"
+                      }`}
+                    >
+                      <span>
+                        Same-Day Cancellations CSV{rangeLabel ? ` (${rangeLabel})` : ""}
+                      </span>
+                      <Download className="w-4 h-4 text-slate-600 shrink-0" />
+                    </a>
+                    <a
+                      id="export-csv-weekly"
+                      href={invalidRange ? undefined : buildExportUrl("weekly")}
+                      aria-disabled={invalidRange}
+                      onClick={(e) => {
+                        if (invalidRange) e.preventDefault();
+                      }}
+                      className={`h-11 px-4 rounded-xl border border-slate-300 font-bold text-sm text-slate-800 flex items-center justify-between ${
+                        invalidRange ? "opacity-45 cursor-not-allowed" : "hover:bg-slate-50"
+                      }`}
+                    >
+                      <span>
+                        Weekly KPI Summary CSV ({rangeLabel ?? "Rolling 8 Weeks"})
+                      </span>
+                      <Download className="w-4 h-4 text-slate-600 shrink-0" />
+                    </a>
+                  </div>
+                </>
+              );
+            })()}
           </div>
 
           <div className="bg-white rounded-3xl border border-amber-200 p-6 shadow-xs space-y-4">
