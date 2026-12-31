@@ -627,15 +627,11 @@ export function SettingsClient() {
   const activeRoomCount = payload.rooms.filter((r) => r.isActive).length;
   const activePhysicianCount = payload.physicians.filter((p) => p.isActive).length;
   const activeTierCount = payload.complexityTiers.filter((t) => t.isActive).length;
-  const activeReasonCount =
-    payload.cancellationReasons.filter((r) => r.isActive).length +
-    payload.delayReasons.filter((d) => d.isActive).length;
 
   const navItems: Array<{
     id: SettingsTab;
     label: string;
     subtitle: string;
-    badge?: string;
     icon: typeof Sliders;
   }> = [
     {
@@ -648,14 +644,12 @@ export function SettingsClient() {
       id: "clinical",
       label: "Clinical Setup",
       subtitle: "Rooms, physicians & tiers",
-      badge: `${activeRoomCount}/${activePhysicianCount}/${activeTierCount}`,
       icon: Stethoscope,
     },
     {
       id: "reasons",
       label: "Reasons & Tags",
       subtitle: "Cancellations & delays",
-      badge: String(activeReasonCount),
       icon: Tags,
     },
     {
@@ -819,21 +813,8 @@ export function SettingsClient() {
                       <Icon className="w-4 h-4" />
                     </div>
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-sm font-bold truncate">
-                          {item.label}
-                        </span>
-                        {item.badge && (
-                          <span
-                            className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-md ${
-                              active
-                                ? "bg-white/15 text-teal-200"
-                                : "bg-slate-100 text-slate-600"
-                            }`}
-                          >
-                            {item.badge}
-                          </span>
-                        )}
+                      <div className="text-sm font-bold truncate">
+                        {item.label}
                       </div>
                       <p
                         className={`text-[11px] truncate ${
