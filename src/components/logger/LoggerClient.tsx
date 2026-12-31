@@ -1594,7 +1594,7 @@ export function LoggerClient() {
                   >
                     {fcotsOverrideTime
                       ? `Override: ${fcotsOverrideTime} (Edit)`
-                      : "Late Scheduled Start? Override"}
+                      : "Override FCOT Target Time"}
                   </button>
                 </div>
 
