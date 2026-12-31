@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { ensureSuiteBootstrap, prisma } from "@/lib/db";
 import { formatOperationalDate } from "@/lib/time";
+import pkg from "../../package.json";
 
 export const dynamic = "force-dynamic";
 
@@ -214,7 +215,12 @@ export default async function HomePage() {
             <CheckCircle2 className="w-4 h-4 text-emerald-600" />
             Strict Zero-PHI Architecture — No patient names, MRNs, DOBs, staff IDs, or free-text clinical notes
           </span>
-          <span>100% Local Embedded Persistence · Zero External Network Calls</span>
+          <span>
+            100% Local Embedded Persistence · Zero External Network Calls ·{" "}
+            <span className="font-mono font-semibold text-slate-600">
+              v{pkg.version}
+            </span>
+          </span>
         </div>
       </footer>
     </main>
