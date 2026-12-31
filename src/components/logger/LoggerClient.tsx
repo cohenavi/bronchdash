@@ -129,6 +129,12 @@ export function LoggerClient() {
 
   const [keypadTarget, setKeypadTarget] = useState<TimeKeypadTarget | null>(null);
   const [keypadError, setKeypadError] = useState<string | null>(null);
+  const [pendingUnassignedWheelsIn, setPendingUnassignedWheelsIn] = useState<{
+    manualIso?: string;
+  } | null>(null);
+  const [unassignedModalPhysicianId, setUnassignedModalPhysicianId] = useState<
+    string | null
+  >(null);
 
   const [cancelModalOpen, setCancelModalOpen] = useState(false);
   const [recentDrawerOpen, setRecentDrawerOpen] = useState(false);
@@ -500,10 +506,15 @@ export function LoggerClient() {
   };
 
   // Step 1: Wheels In (Start Case — live or manual exact time, with offline queue fallback)
-  const handleWheelsIn = async (manualIso?: string): Promise<boolean> => {
+  const handleWheelsIn = async (
+    manualIso?: string,
+    overridePhysicianId?: string | null
+  ): Promise<boolean> => {
     if (!currentRoom || !selectedTier || busy) return false;
     setBusy(true);
     const capturedIso = manualIso ?? new Date().toISOString();
+    const effectivePhysicianId =
+      overridePhysicianId !== undefined ? overridePhysicianId : selectedPhysicianId;
     const payload: Record<string, unknown> = {
       roomId: currentRoom.id,
       complexityTierId: selectedTier.id,
@@ -513,8 +524,8 @@ export function LoggerClient() {
       anesthesiaType: selectedAnesthesiaType,
       wheelsInAt: capturedIso,
     };
-    if (selectedPhysicianId) {
-      payload.physicianId = selectedPhysicianId;
+    if (effectivePhysicianId) {
+      payload.physicianId = effectivePhysicianId;
     }
     if (currentRoom.nextIsFirstCase && fcotsOverrideTime) {
       payload.scheduledStartOverride = fcotsOverrideTime;
@@ -569,6 +580,31 @@ export function LoggerClient() {
       return false;
     } finally {
       setBusy(false);
+    }
+  };
+
+  // Prompt for confirmation if Wheels In is pressed with Unassigned physician
+  const requestWheelsIn = (manualIso?: string) => {
+    if (!currentRoom || !selectedTier || busy) return;
+    if ((data?.physicians.length ?? 0) > 0 && selectedPhysicianId === null) {
+      setUnassignedModalPhysicianId(null);
+      setPendingUnassignedWheelsIn({ manualIso });
+      return;
+    }
+    void handleWheelsIn(manualIso);
+  };
+
+  const handleConfirmUnassignedModal = async () => {
+    if (!pendingUnassignedWheelsIn || busy) return;
+    const { manualIso } = pendingUnassignedWheelsIn;
+    const chosenPhysicianId = unassignedModalPhysicianId;
+    if (chosenPhysicianId && currentRoom) {
+      handleSelectRoomPhysician(chosenPhysicianId);
+    }
+    const ok = await handleWheelsIn(manualIso, chosenPhysicianId);
+    if (ok) {
+      setPendingUnassignedWheelsIn(null);
+      setUnassignedModalPhysicianId(null);
     }
   };
 
@@ -773,6 +809,12 @@ export function LoggerClient() {
     setKeypadError(null);
 
     if (keypadTarget === "START_WHEELS_IN") {
+      if ((data?.physicians.length ?? 0) > 0 && selectedPhysicianId === null) {
+        setKeypadTarget(null);
+        setUnassignedModalPhysicianId(null);
+        setPendingUnassignedWheelsIn({ manualIso: iso });
+        return;
+      }
       const ok = await handleWheelsIn(iso);
       if (ok) setKeypadTarget(null);
       return;
@@ -1790,7 +1832,7 @@ export function LoggerClient() {
                   id="btn-step-wheels-in"
                   type="button"
                   disabled={busy || !selectedTier}
-                  onClick={() => handleWheelsIn()}
+                  onClick={() => requestWheelsIn()}
                   className="touch-btn flex-1 min-h-[88px] rounded-2xl bg-sky-700 hover:bg-sky-600 disabled:opacity-50 text-white px-6 py-5 shadow-md flex items-center justify-between gap-4"
                 >
                   <div className="flex items-center gap-4 text-left">
@@ -2678,6 +2720,137 @@ export function LoggerClient() {
         onAdjustTime={handleAdjustCaseTime}
         onUpdateFlags={handleRetroFlags}
       />
+
+      {/* Unassigned Physician Confirmation Modal */}
+      {pendingUnassignedWheelsIn && currentRoom && selectedTier && (
+        <div
+          id="unassigned-physician-modal"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="unassigned-physician-title"
+          className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4"
+        >
+          <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 max-w-lg w-full p-6 space-y-5">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-11 h-11 rounded-2xl bg-amber-100 border border-amber-300 text-amber-800 flex items-center justify-center shrink-0">
+                  <AlertTriangle className="w-6 h-6" />
+                </div>
+                <div>
+                  <h2
+                    id="unassigned-physician-title"
+                    className="text-lg font-extrabold text-slate-900"
+                  >
+                    No Attending Physician Assigned
+                  </h2>
+                  <p className="text-xs font-semibold text-slate-500 mt-0.5">
+                    {currentRoom.name} · {selectedTier.name}
+                    {pendingUnassignedWheelsIn.manualIso
+                      ? ` · Wheels In ${formatTimeClock(pendingUnassignedWheelsIn.manualIso)}`
+                      : ""}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  setPendingUnassignedWheelsIn(null);
+                  setUnassignedModalPhysicianId(null);
+                }}
+                className="w-9 h-9 rounded-lg hover:bg-slate-100 flex items-center justify-center text-slate-500"
+                aria-label="Cancel Wheels In confirmation"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <p className="text-sm text-slate-700 leading-relaxed">
+              This procedure is about to move forward{" "}
+              <span className="font-bold text-slate-900">
+                without an assigned attending physician
+              </span>
+              . Select a physician below before starting, or proceed unassigned.
+            </p>
+
+            {/* Quick 1-Tap Physician Picker */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+                  <UserCheck className="w-3.5 h-3.5 text-sky-700" />
+                  Select Attending Physician
+                </span>
+                {unassignedModalPhysicianId && (
+                  <button
+                    type="button"
+                    onClick={() => setUnassignedModalPhysicianId(null)}
+                    className="text-xs font-bold text-slate-500 hover:text-slate-800 underline"
+                  >
+                    Keep Unassigned
+                  </button>
+                )}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {data.physicians.map((phy) => {
+                  const active = unassignedModalPhysicianId === phy.id;
+                  return (
+                    <button
+                      key={phy.id}
+                      id={`unassigned-modal-phy-${phy.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        setUnassignedModalPhysicianId(active ? null : phy.id)
+                      }
+                      className={`min-h-[48px] px-4 rounded-xl border-2 text-sm font-bold transition-colors ${
+                        active
+                          ? "bg-sky-700 border-sky-700 text-white shadow-xs"
+                          : "bg-slate-50 border-slate-200 hover:border-slate-400 text-slate-900"
+                      }`}
+                    >
+                      {phy.name}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-2.5 pt-2">
+              <button
+                id="btn-unassigned-cancel"
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  setPendingUnassignedWheelsIn(null);
+                  setUnassignedModalPhysicianId(null);
+                }}
+                className="touch-btn sm:w-32 min-h-[54px] rounded-2xl border-2 border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-bold text-sm"
+              >
+                Cancel
+              </button>
+              <button
+                id="btn-unassigned-confirm"
+                type="button"
+                disabled={busy}
+                onClick={handleConfirmUnassignedModal}
+                className={`touch-btn flex-1 min-h-[54px] rounded-2xl px-5 font-extrabold text-base text-white shadow-sm flex items-center justify-center gap-2 transition-colors ${
+                  unassignedModalPhysicianId
+                    ? "bg-sky-700 hover:bg-sky-600"
+                    : "bg-amber-600 hover:bg-amber-500"
+                }`}
+              >
+                <Play className="w-4 h-4 fill-current" />
+                {unassignedModalPhysicianId
+                  ? `Start Wheels In · ${
+                      data.physicians.find((p) => p.id === unassignedModalPhysicianId)
+                        ?.name ?? "Selected"
+                    }`
+                  : "Proceed Without Physician"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Room Unlock PIN Modal (no default PIN hint) */}
       {unlockModalOpen && (
