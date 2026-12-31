@@ -440,3 +440,16 @@ export const importSuiteConfigSchema = z
       .max(100),
   })
   .strict();
+
+export const rollbackSnapshotSchema = z
+  .object({
+    filename: z
+      .string()
+      .trim()
+      .min(4)
+      .max(180)
+      .regex(/^[a-zA-Z0-9._-]+\.(db|bak)$/, "Invalid snapshot filename"),
+    source: z.enum(["backups", "safety"]).default("backups"),
+  })
+  .strict();
+
