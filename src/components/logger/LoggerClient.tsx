@@ -1651,9 +1651,6 @@ export function LoggerClient() {
                   <h2 className="text-sm font-bold uppercase tracking-wider text-slate-500">
                     1. Select Procedure Complexity
                   </h2>
-                  <span className="text-xs font-semibold text-slate-500">
-                    1-tap selection · auto-fills block &amp; sedation
-                  </span>
                 </div>
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                   {data.complexityTiers.map((tier) => {
@@ -1755,15 +1752,15 @@ export function LoggerClient() {
                 </div>
               )}
 
-              {/* 3. Case Context Pills (1-Tap Zero-PHI Operational Context) */}
+              {/* 3. Case Context Pills */}
               <div className="rounded-2xl bg-slate-50 border border-slate-200/80 p-4 space-y-3">
                 <div className="flex items-center justify-between">
                   <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                    3. Case Context (1-Tap Operational Tags · Zero PHI)
+                    3. Case Context
                   </h3>
                   <span className="text-xs font-semibold text-slate-600">
                     {PATIENT_CLASS_OPTIONS.find((o) => o.value === selectedPatientClass)?.label}
-                    {selectedIsAddOn ? " · Add-On" : " · Scheduled"} ·{" "}
+                    {selectedIsAddOn ? " · Add-on" : " · Scheduled"} ·{" "}
                     {ANESTHESIA_TYPE_OPTIONS.find((o) => o.value === selectedAnesthesiaType)?.shortLabel}
                   </span>
                 </div>
@@ -1789,19 +1786,33 @@ export function LoggerClient() {
 
                   <span className="hidden sm:inline-block w-px h-7 bg-slate-300" />
 
-                  {/* Scheduled vs Add-On */}
-                  <button
-                    id="ctx-addon-toggle"
-                    type="button"
-                    onClick={() => setSelectedIsAddOn((v) => !v)}
-                    className={`min-h-[46px] px-4 rounded-xl border-2 text-xs font-bold transition-colors ${
-                      selectedIsAddOn
-                        ? "bg-amber-600 border-amber-600 text-white"
-                        : "bg-white border-slate-200 hover:border-slate-400 text-slate-700"
-                    }`}
-                  >
-                    {selectedIsAddOn ? "Add-On Case ✓" : "Scheduled (Tap for Add-On)"}
-                  </button>
+                  {/* Scheduled vs Add-on */}
+                  <div className="flex items-center gap-1.5" role="group" aria-label="Scheduling type">
+                    <button
+                      id="ctx-scheduled-btn"
+                      type="button"
+                      onClick={() => setSelectedIsAddOn(false)}
+                      className={`min-h-[46px] px-3.5 rounded-xl border-2 text-xs font-bold transition-colors ${
+                        !selectedIsAddOn
+                          ? "bg-slate-800 border-slate-800 text-white"
+                          : "bg-white border-slate-200 hover:border-slate-400 text-slate-800"
+                      }`}
+                    >
+                      Scheduled
+                    </button>
+                    <button
+                      id="ctx-addon-btn"
+                      type="button"
+                      onClick={() => setSelectedIsAddOn(true)}
+                      className={`min-h-[46px] px-3.5 rounded-xl border-2 text-xs font-bold transition-colors ${
+                        selectedIsAddOn
+                          ? "bg-amber-600 border-amber-600 text-white"
+                          : "bg-white border-slate-200 hover:border-slate-400 text-slate-800"
+                      }`}
+                    >
+                      Add-on
+                    </button>
+                  </div>
 
                   <span className="hidden sm:inline-block w-px h-7 bg-slate-300" />
 
