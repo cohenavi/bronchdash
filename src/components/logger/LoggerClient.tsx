@@ -59,7 +59,6 @@ import {
   RoomStateDto,
 } from "./types";
 
-const BLOCK_PRESETS = [15, 30, 45, 60, 75, 90, 120];
 const FCOTS_PRESETS = ["07:30", "08:00", "08:30", "09:00", "09:30", "10:00", "10:30", "11:00"];
 const LOCKED_ROOM_STORAGE_KEY = "bronchdash_locked_room_id";
 
@@ -114,7 +113,6 @@ export function LoggerClient() {
   const [queuedTaps, setQueuedTaps] = useState<QueuedTap[]>([]);
   const [syncingQueue, setSyncingQueue] = useState(false);
 
-  const [blockOverride, setBlockOverride] = useState<number | null>(null);
   const [showFcotsOverride, setShowFcotsOverride] = useState(false);
   const [fcotsOverrideTime, setFcotsOverrideTime] = useState<string | null>(null);
 
@@ -310,11 +308,10 @@ export function LoggerClient() {
     [data, selectedPhysicianId]
   );
 
-  const effectiveBlockMinutes = blockOverride ?? selectedTier?.defaultBlockMinutes ?? 45;
+  const effectiveBlockMinutes = selectedTier?.defaultBlockMinutes ?? 45;
 
   const handleSelectTier = (tierId: string) => {
     setSelectedTierId(tierId);
-    setBlockOverride(null);
     const tier = data?.complexityTiers.find((t) => t.id === tierId);
     if (tier) {
       setSelectedAnesthesiaType(
@@ -539,7 +536,6 @@ export function LoggerClient() {
       });
       setFcotsOverrideTime(null);
       setShowFcotsOverride(false);
-      setBlockOverride(null);
       setSelectedPatientClass("OUTPATIENT");
       setSelectedIsAddOn(false);
       setSelectedAnesthesiaType(
@@ -1670,45 +1666,13 @@ export function LoggerClient() {
                 </div>
               </div>
 
-              {/* Optional 1-Tap Scheduled Block Override */}
-              <div>
-                <div className="flex items-center justify-between mb-2.5">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                    2. Scheduled Block Duration (Optional 1-Tap Override)
-                  </h3>
-                  <span className="text-xs font-bold text-slate-700 tabular-nums">
-                    Active Block: {effectiveBlockMinutes} min
-                  </span>
-                </div>
-                <div className="flex flex-wrap gap-2.5">
-                  {BLOCK_PRESETS.map((mins) => {
-                    const active = effectiveBlockMinutes === mins;
-                    return (
-                      <button
-                        key={mins}
-                        id={`block-override-${mins}`}
-                        type="button"
-                        onClick={() => setBlockOverride(mins)}
-                        className={`min-h-[54px] min-w-[74px] px-4 rounded-xl border-2 font-mono font-bold text-base tabular-nums transition-colors ${
-                          active
-                            ? "bg-teal-700 border-teal-700 text-white shadow-xs"
-                            : "bg-white border-slate-200 hover:border-slate-400 text-slate-800"
-                        }`}
-                      >
-                        {mins}m
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* 3. Attending Physician (1-Tap Alphabetical Selector) */}
+              {/* 2. Attending Physician (1-Tap Alphabetical Selector) */}
               {data.physicians.length > 0 && (
                 <div>
                   <div className="flex items-center justify-between mb-2.5">
                     <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
                       <UserCheck className="w-4 h-4 text-sky-700" />
-                      3. Attending Physician in {currentRoom.name}
+                      2. Attending Physician in {currentRoom.name}
                     </h3>
                     <span className="text-xs font-bold text-slate-700">
                       {selectedPhysician ? selectedPhysician.name : "Optional / Unassigned"}
@@ -1749,11 +1713,11 @@ export function LoggerClient() {
                 </div>
               )}
 
-              {/* 4. Case Context Pills (1-Tap Zero-PHI Operational Context) */}
+              {/* 3. Case Context Pills (1-Tap Zero-PHI Operational Context) */}
               <div className="rounded-2xl bg-slate-50 border border-slate-200/80 p-4 space-y-3">
                 <div className="flex items-center justify-between">
                   <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                    4. Case Context (1-Tap Operational Tags · Zero PHI)
+                    3. Case Context (1-Tap Operational Tags · Zero PHI)
                   </h3>
                   <span className="text-xs font-semibold text-slate-600">
                     {PATIENT_CLASS_OPTIONS.find((o) => o.value === selectedPatientClass)?.label}
