@@ -157,6 +157,37 @@ export async function PATCH(
     if (existing.status === "COMPLETED") {
       return NextResponse.json({ error: "Case already completed" }, { status: 409 });
     }
+    const effectiveDelayReasonId =
+      updateData.delayReasonId !== undefined
+        ? (updateData.delayReasonId as string | null)
+        : existing.delayReasonId;
+    if (existing.isFirstCaseOfDay && !effectiveDelayReasonId) {
+      const [settings, delayReasonCount] = await Promise.all([
+        prisma.suiteSettings.findUnique({ where: { id: 1 } }),
+        prisma.delayReason.count({ where: { isActive: true } }),
+      ]);
+      if (settings && delayReasonCount > 0) {
+        const targetHHMM =
+          (updateData.scheduledStartOverride as string | null | undefined) ??
+          existing.scheduledStartOverride ??
+          settings.defaultFirstCaseTime;
+        const [y, m, d] = existing.operationalDate.split("-").map(Number);
+        const [hh, mm] = targetHHMM.split(":").map(Number);
+        const deadlineMs =
+          new Date(y, (m || 1) - 1, d || 1, hh || 0, mm || 0, 0, 0).getTime() +
+          settings.fcotsGraceMinutes * 60000;
+        const milestoneDate =
+          settings.fcotsMilestone === "SCOPE_IN"
+            ? existing.scopeInAt
+            : existing.wheelsInAt;
+        if (milestoneDate && milestoneDate.getTime() > deadlineMs) {
+          return NextResponse.json(
+            { error: "Select an FCOT delay reason before completing a late first case" },
+            { status: 409 }
+          );
+        }
+      }
+    }
     const wheelsOutAt = body.wheelsOutAt ? new Date(body.wheelsOutAt) : now;
     updateData.wheelsOutAt = wheelsOutAt;
     // If staff jumped directly to Wheels Out after Scope In without tapping Scope Out, close Scope Out cleanly

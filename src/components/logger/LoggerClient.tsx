@@ -890,6 +890,25 @@ export function LoggerClient() {
   const handleConfirmWheelsOut = async (clearComplications: boolean) => {
     const active = currentRoom?.activeCase;
     if (!active || busy) return;
+    const isLateFirstCase =
+      data &&
+      evaluateCaseFcots(
+        active,
+        data.settings.defaultFirstCaseTime,
+        data.settings.fcotsMilestone,
+        data.settings.fcotsGraceMinutes
+      ) === "LATE";
+    if (
+      isLateFirstCase &&
+      (data?.delayReasons.length ?? 0) > 0 &&
+      !active.delayReasonId
+    ) {
+      showToast(
+        "Select an FCOT delay reason before completing this late first case",
+        "error"
+      );
+      return;
+    }
     setBusy(true);
     try {
       const flagsToSend: ComplicationFlags = clearComplications
@@ -1143,6 +1162,13 @@ export function LoggerClient() {
         data.settings.fcotsGraceMinutes
       )
     : null;
+
+  const fcotsDelayReasonRequired = Boolean(
+    activeCase &&
+      liveFcotsResult === "LATE" &&
+      data.delayReasons.length > 0 &&
+      !activeCase.delayReasonId
+  );
 
   const modalFlagCount = countFlaggedComplications(closeModalFlags);
   const scopeInUnlocked = Boolean(
@@ -2111,15 +2137,20 @@ export function LoggerClient() {
                     className="rounded-2xl bg-rose-50/90 border-2 border-rose-200 p-3.5 space-y-2.5"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-xs font-extrabold uppercase tracking-wider text-rose-900 flex items-center gap-1.5">
+                      <span className="text-xs font-extrabold uppercase tracking-wider text-rose-900 flex flex-wrap items-center gap-1.5">
                         <AlertTriangle className="w-4 h-4 text-rose-600" />
                         {liveFcotsResult === "LATE"
-                          ? "First Case Started Late — 1-Tap Delay Reason (Optional)"
+                          ? "First Case Started Late — Delay Reason Required"
                           : activeCase.turnoverMinutes !== null &&
                             activeCase.turnoverMinutes >
                               data.settings.metricGoals.turnoverMinutes.target
                           ? `Turnover ${Math.round(activeCase.turnoverMinutes)}m (Goal ≤ ${data.settings.metricGoals.turnoverMinutes.target}m) — 1-Tap Delay Reason`
                           : "Tag Start / Turnover Delay Reason (Optional)"}
+                        {fcotsDelayReasonRequired && (
+                          <span className="px-2 py-0.5 rounded-md bg-rose-700 text-white text-[10px] font-extrabold uppercase tracking-wider">
+                            Required
+                          </span>
+                        )}
                       </span>
                       {activeCase.delayReasonId && (
                         <button
@@ -2592,14 +2623,47 @@ export function LoggerClient() {
                 </div>
               </div>
 
+              {/* Required FCOT Delay Reason Gate */}
+              {fcotsDelayReasonRequired && (
+                <div
+                  id="modal-required-fcot-delay"
+                  className="rounded-2xl bg-rose-50 border-2 border-rose-300 p-4 space-y-2.5"
+                >
+                  <div className="flex flex-wrap items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-rose-900">
+                    <AlertTriangle className="w-4 h-4 text-rose-600" />
+                    First Case Started Late — Delay Reason Required
+                    <span className="px-2 py-0.5 rounded-md bg-rose-700 text-white text-[10px]">
+                      Required
+                    </span>
+                  </div>
+                  <p className="text-xs text-rose-800">
+                    Select a delay reason below before completing this case.
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {data.delayReasons.map((dr) => (
+                      <button
+                        key={dr.id}
+                        id={`modal-delay-btn-${dr.label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}
+                        type="button"
+                        disabled={busy}
+                        onClick={() => handleSetActiveDelayReason(dr.id)}
+                        className="min-h-[44px] px-3.5 rounded-xl border-2 border-rose-300 bg-white hover:border-rose-600 hover:bg-rose-100 text-xs font-bold text-slate-900 transition-colors"
+                      >
+                        {dr.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {/* Dominant 1-Tap Primary Action */}
               {modalFlagCount === 0 ? (
                 <button
                   id="btn-confirm-no-complications"
                   type="button"
-                  disabled={busy}
+                  disabled={busy || fcotsDelayReasonRequired}
                   onClick={() => handleConfirmWheelsOut(true)}
-                  className="touch-btn w-full min-h-[84px] rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white px-6 py-4 shadow-md flex items-center justify-center gap-3 text-xl md:text-2xl font-extrabold"
+                  className="touch-btn w-full min-h-[84px] rounded-2xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-45 disabled:cursor-not-allowed text-white px-6 py-4 shadow-md flex items-center justify-center gap-3 text-xl md:text-2xl font-extrabold"
                 >
                   <CheckCircle2 className="w-8 h-8" />
                   No Complications — Complete Case
@@ -2609,9 +2673,9 @@ export function LoggerClient() {
                   <button
                     id="btn-confirm-with-complications"
                     type="button"
-                    disabled={busy}
+                    disabled={busy || fcotsDelayReasonRequired}
                     onClick={() => handleConfirmWheelsOut(false)}
-                    className="touch-btn flex-1 min-h-[84px] rounded-2xl bg-rose-700 hover:bg-rose-600 text-white px-6 py-4 shadow-md flex items-center justify-center gap-3 text-lg md:text-xl font-extrabold"
+                    className="touch-btn flex-1 min-h-[84px] rounded-2xl bg-rose-700 hover:bg-rose-600 disabled:opacity-45 disabled:cursor-not-allowed text-white px-6 py-4 shadow-md flex items-center justify-center gap-3 text-lg md:text-xl font-extrabold"
                   >
                     <ShieldAlert className="w-7 h-7" />
                     Complete Case ({modalFlagCount} Complication{modalFlagCount > 1 ? "s" : ""} Flagged)
@@ -2619,9 +2683,9 @@ export function LoggerClient() {
                   <button
                     id="btn-confirm-no-complications"
                     type="button"
-                    disabled={busy}
+                    disabled={busy || fcotsDelayReasonRequired}
                     onClick={() => handleConfirmWheelsOut(true)}
-                    className="touch-btn sm:w-64 min-h-[84px] rounded-2xl bg-emerald-50 hover:bg-emerald-100 border-2 border-emerald-400 text-emerald-950 px-4 py-3 font-bold text-sm"
+                    className="touch-btn sm:w-64 min-h-[84px] rounded-2xl bg-emerald-50 hover:bg-emerald-100 disabled:opacity-45 disabled:cursor-not-allowed border-2 border-emerald-400 text-emerald-950 px-4 py-3 font-bold text-sm"
                   >
                     Clear Flags &amp; Close Without Complications
                   </button>
