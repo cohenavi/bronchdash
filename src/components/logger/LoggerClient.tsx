@@ -2163,6 +2163,14 @@ export function LoggerClient() {
                         </button>
                       )}
                     </div>
+                    {liveFcotsResult !== "LATE" &&
+                      activeCase.turnoverMinutes !== null &&
+                      activeCase.turnoverMinutes >
+                        data.settings.metricGoals.turnoverMinutes.target && (
+                        <p className="text-xs font-medium text-rose-800">
+                          Select the primary contributing cause.
+                        </p>
+                      )}
                     <div className="flex flex-wrap gap-2">
                       {data.delayReasons.map((dr) => {
                         const selected = activeCase.delayReasonId === dr.id;
