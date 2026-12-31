@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
   AlertTriangle,
@@ -12,6 +12,7 @@ import {
   History,
   Home,
   Lock,
+  Menu,
   Monitor,
   Pencil,
   Play,
@@ -86,6 +87,13 @@ function slugifyRoomName(name: string): string {
   return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 }
 
+function formatMilitaryTimeWithSeconds(ms: number): string {
+  const d = new Date(ms);
+  return `${String(d.getHours()).padStart(2, "0")}:${String(
+    d.getMinutes()
+  ).padStart(2, "0")}:${String(d.getSeconds()).padStart(2, "0")}`;
+}
+
 export function LoggerClient() {
   const [data, setData] = useState<LoggerStateDto | null>(null);
   const [loading, setLoading] = useState(true);
@@ -138,8 +146,31 @@ export function LoggerClient() {
 
   const [cancelModalOpen, setCancelModalOpen] = useState(false);
   const [recentDrawerOpen, setRecentDrawerOpen] = useState(false);
+  const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
+  const headerMenuRef = useRef<HTMLDivElement | null>(null);
   const [lastUndo, setLastUndo] = useState<UndoAction | null>(null);
   const [toast, setToast] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+
+  useEffect(() => {
+    if (!headerMenuOpen) return;
+    const onMouseDown = (e: MouseEvent) => {
+      if (
+        headerMenuRef.current &&
+        !headerMenuRef.current.contains(e.target as Node)
+      ) {
+        setHeaderMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setHeaderMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onMouseDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onMouseDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [headerMenuOpen]);
 
   const showToast = useCallback((text: string, kind: "ok" | "error" = "ok") => {
     setToast({ text, kind });
@@ -1183,41 +1214,45 @@ export function LoggerClient() {
 
   return (
     <div className="min-h-screen bg-[#f3f6fa] text-slate-900 flex flex-col">
-      {/* Compact High-Contrast Top Bar */}
-      <header className="bg-slate-900 text-white px-4 lg:px-6 py-3 shadow-sm sticky top-0 z-30">
-        <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
+      {/* Compact Single-Row Top Bar */}
+      <header className="bg-slate-900 text-white px-4 lg:px-6 py-2 shadow-sm sticky top-0 z-30">
+        <div className="max-w-6xl mx-auto flex items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2.5 min-w-0">
             <Link
               href="/"
-              className="w-11 h-11 rounded-xl bg-slate-800 hover:bg-slate-700 flex items-center justify-center text-slate-200"
+              className="w-9 h-9 rounded-xl bg-slate-800 hover:bg-slate-700 flex items-center justify-center text-slate-200 shrink-0"
               aria-label="Back to home launchpad"
             >
-              <Home className="w-5 h-5" />
+              <Home className="w-4 h-4" />
             </Link>
-            <div>
-              <div className="flex items-center gap-2">
-                <Activity className="w-4 h-4 text-teal-400" />
-                <h1 className="text-lg font-bold tracking-tight">
-                  {data.settings.suiteName} — Room Logger
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <Activity className="w-4 h-4 text-teal-400 shrink-0" />
+                <h1 className="text-base font-extrabold tracking-tight truncate">
+                  {data.settings.suiteName}
                 </h1>
               </div>
-              <p className="text-xs text-slate-400 tabular-nums">
-                Operational Date: {data.operationalDate} · Zero-PHI Mode
+              <p className="text-xs text-slate-300 font-mono tabular-nums leading-tight">
+                <span>{data.operationalDate}</span>
+                <span className="text-slate-500 mx-1.5">·</span>
+                <span id="logger-live-clock" className="font-bold text-teal-300">
+                  {formatMilitaryTimeWithSeconds(nowMs)}
+                </span>
               </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex items-center gap-2 shrink-0">
             {lastUndo && (
               <button
                 id="btn-undo-last-tap"
                 type="button"
                 disabled={busy}
                 onClick={handleUndo}
-                className="min-h-[48px] px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm flex items-center gap-2 shadow-sm"
+                className="h-10 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs flex items-center gap-1.5 shadow-sm max-w-[200px]"
               >
-                <Undo2 className="w-4 h-4" />
-                Undo: {lastUndo.label}
+                <Undo2 className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">Undo: {lastUndo.label}</span>
               </button>
             )}
 
@@ -1225,68 +1260,112 @@ export function LoggerClient() {
               id="btn-log-cancellation"
               type="button"
               onClick={() => setCancelModalOpen(true)}
-              className="min-h-[48px] px-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-sm flex items-center gap-2 border border-slate-700 hover:border-rose-400/50 transition-colors"
+              className="h-10 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-xs flex items-center gap-1.5 border border-slate-700 hover:border-rose-400/50 transition-colors"
             >
-              <CalendarX2 className="w-4 h-4 text-rose-400" />
-              Log Cancellation / No-Show
+              <CalendarX2 className="w-4 h-4 text-rose-400 shrink-0" />
+              <span className="hidden sm:inline">Cancel / No-Show</span>
             </button>
 
             <button
               id="btn-recent-cases"
               type="button"
               onClick={() => setRecentDrawerOpen(true)}
-              className="min-h-[48px] px-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 font-semibold text-sm flex items-center gap-2 border border-slate-700"
+              className="h-10 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 font-semibold text-xs flex items-center gap-1.5 border border-slate-700 tabular-nums"
             >
-              <History className="w-4 h-4 text-teal-300" />
-              Today ({data.recentCasesToday.length})
+              <History className="w-4 h-4 text-teal-300 shrink-0" />
+              <span>Today · {data.recentCasesToday.length}</span>
             </button>
 
-            {lockedRoomId && currentRoom ? (
+            {/* Secondary Navigation & Room Lock Dropdown */}
+            <div ref={headerMenuRef} className="relative">
               <button
-                id="btn-unlock-room"
+                id="btn-logger-header-menu"
                 type="button"
-                onClick={handleRequestUnlockRoom}
-                className="min-h-[48px] px-3.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 font-bold text-sm flex items-center gap-2 border border-amber-400/50"
+                aria-expanded={headerMenuOpen}
+                aria-haspopup="menu"
+                onClick={() => setHeaderMenuOpen((v) => !v)}
+                className={`h-10 px-3 rounded-xl font-semibold text-xs flex items-center gap-1.5 border transition-colors ${
+                  lockedRoomId
+                    ? "bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border-amber-400/50"
+                    : "bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700"
+                }`}
               >
-                <Lock className="w-4 h-4 text-amber-300" />
-                Locked: {currentRoom.name}
+                {lockedRoomId ? (
+                  <Lock className="w-3.5 h-3.5 text-amber-300" />
+                ) : (
+                  <Menu className="w-4 h-4 text-slate-300" />
+                )}
+                <span className="hidden sm:inline">Menu</span>
               </button>
-            ) : currentRoom ? (
-              <button
-                id="btn-lock-room"
-                type="button"
-                onClick={handleLockCurrentRoom}
-                className="min-h-[48px] px-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-sm flex items-center gap-2 border border-slate-700"
-                title="Pin this tablet to the selected room"
-              >
-                <Unlock className="w-4 h-4 text-slate-400" />
-                <span className="hidden md:inline">Lock Room</span>
-              </button>
-            ) : null}
 
-            <Link
-              href="/live"
-              className="min-h-[48px] px-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-sm flex items-center gap-2 border border-slate-700"
-            >
-              <Radio className="w-4 h-4 text-emerald-400" />
-              <span className="hidden sm:inline">Live Board</span>
-            </Link>
+              {headerMenuOpen && (
+                <div
+                  id="logger-header-menu-popover"
+                  role="menu"
+                  className="absolute right-0 mt-2 w-56 rounded-2xl bg-white text-slate-900 shadow-xl border border-slate-200 py-1.5 z-50"
+                >
+                  {lockedRoomId && currentRoom ? (
+                    <button
+                      id="btn-unlock-room"
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setHeaderMenuOpen(false);
+                        handleRequestUnlockRoom();
+                      }}
+                      className="w-full px-3.5 py-2.5 text-left text-xs font-bold text-amber-900 hover:bg-amber-50 flex items-center gap-2.5"
+                    >
+                      <Lock className="w-4 h-4 text-amber-600 shrink-0" />
+                      <span>Unlock {currentRoom.name}</span>
+                    </button>
+                  ) : currentRoom ? (
+                    <button
+                      id="btn-lock-room"
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setHeaderMenuOpen(false);
+                        handleLockCurrentRoom();
+                      }}
+                      className="w-full px-3.5 py-2.5 text-left text-xs font-bold text-slate-800 hover:bg-slate-100 flex items-center gap-2.5"
+                    >
+                      <Unlock className="w-4 h-4 text-slate-500 shrink-0" />
+                      <span>Lock Tablet to {currentRoom.name}</span>
+                    </button>
+                  ) : null}
 
-            <Link
-              href="/report-card"
-              className="min-h-[48px] px-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-sm flex items-center gap-2 border border-slate-700"
-            >
-              <Monitor className="w-4 h-4 text-sky-300" />
-              <span className="hidden sm:inline">TV Board</span>
-            </Link>
+                  <div className="my-1 border-t border-slate-100" />
 
-            <Link
-              href="/settings"
-              className="min-h-[48px] w-11 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center justify-center border border-slate-700"
-              aria-label="Admin Settings"
-            >
-              <Settings className="w-4 h-4" />
-            </Link>
+                  <Link
+                    href="/live"
+                    role="menuitem"
+                    onClick={() => setHeaderMenuOpen(false)}
+                    className="w-full px-3.5 py-2.5 text-xs font-bold text-slate-800 hover:bg-slate-100 flex items-center gap-2.5"
+                  >
+                    <Radio className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <span>Live Board</span>
+                  </Link>
+                  <Link
+                    href="/report-card"
+                    role="menuitem"
+                    onClick={() => setHeaderMenuOpen(false)}
+                    className="w-full px-3.5 py-2.5 text-xs font-bold text-slate-800 hover:bg-slate-100 flex items-center gap-2.5"
+                  >
+                    <Monitor className="w-4 h-4 text-sky-600 shrink-0" />
+                    <span>TV Report Card</span>
+                  </Link>
+                  <Link
+                    href="/settings"
+                    role="menuitem"
+                    onClick={() => setHeaderMenuOpen(false)}
+                    className="w-full px-3.5 py-2.5 text-xs font-bold text-slate-800 hover:bg-slate-100 flex items-center gap-2.5"
+                  >
+                    <Settings className="w-4 h-4 text-slate-600 shrink-0" />
+                    <span>Admin Settings</span>
+                  </Link>
+                </div>
+              )}
+            </div>
           </div>
         </div>
       </header>
