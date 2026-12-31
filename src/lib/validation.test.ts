@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_DASHBOARD_CONFIG } from "./dashboard-config";
+import { DEFAULT_METRIC_GOALS } from "./defaults";
 import {
   adminCreateCaseSchema,
   adminResetDatabaseSchema,
@@ -10,6 +11,7 @@ import {
   createDelayReasonSchema,
   createPhysicianSchema,
   dashboardConfigSchema,
+  importSuiteConfigSchema,
   updateCaseSchema,
 } from "./validation";
 
@@ -133,6 +135,61 @@ describe("Zero-PHI strict Zod validation", () => {
       expect(
         changePinSchema.safeParse({ currentPin: "1234", newPin: "5678", ...extra })
           .success
+      ).toBe(false);
+    }
+  });
+
+  it("validates suite configuration import payload and rejects unexpected/PHI fields", () => {
+    const validConfig = {
+      schemaVersion: 1 as const,
+      exportedAt: "2026-12-31T15:00:00.000Z",
+      settings: {
+        suiteName: "Bronchoscopy Suite",
+        operationalStartTime: "07:30",
+        operationalEndTime: "16:30",
+        operationalDays: [1, 2, 3, 4, 5],
+        defaultFirstCaseTime: "08:30",
+        fcotsMilestone: "WHEELS_IN" as const,
+        fcotsGraceMinutes: 0,
+        maxTurnoverMinutes: 120,
+        metricGoals: DEFAULT_METRIC_GOALS,
+        dashboardConfig: DEFAULT_DASHBOARD_CONFIG,
+      },
+      rooms: [{ name: "Bronch 1", isActive: true, sortOrder: 0 }],
+      physicians: [{ name: "Cohen", isActive: true, sortOrder: 0 }],
+      complexityTiers: [
+        {
+          name: "Robot",
+          defaultBlockMinutes: 75,
+          defaultAnesthesiaType: "GA" as const,
+          colorHex: "#0284c7",
+          isActive: true,
+          sortOrder: 0,
+        },
+        {
+          name: "Airway",
+          defaultBlockMinutes: 15,
+          defaultAnesthesiaType: "LOCAL" as const,
+          colorHex: "#475569",
+          isActive: true,
+          sortOrder: 1,
+        },
+      ],
+      cancellationReasons: [{ label: "Patient No-Show", isActive: true, sortOrder: 0 }],
+      delayReasons: [{ label: "Anesthesia Delay", category: "BOTH" as const, isActive: true, sortOrder: 0 }],
+    };
+
+    expect(importSuiteConfigSchema.safeParse(validConfig).success).toBe(true);
+    expect(
+      importSuiteConfigSchema.safeParse({
+        ...validConfig,
+        settings: { ...validConfig.settings, adminPin: "1234" },
+      }).success
+    ).toBe(false);
+
+    for (const extra of forbiddenPhiFields) {
+      expect(
+        importSuiteConfigSchema.safeParse({ ...validConfig, ...extra }).success
       ).toBe(false);
     }
   });

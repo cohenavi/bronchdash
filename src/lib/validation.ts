@@ -358,3 +358,85 @@ export const adminResetDatabaseSchema = z
     confirm: z.literal("DELETE_ALL"),
   })
   .strict();
+
+export const importSuiteConfigSchema = z
+  .object({
+    schemaVersion: z.literal(1),
+    exportedAt: z.string().datetime().optional(),
+    settings: z
+      .object({
+        suiteName: z.string().trim().min(1).max(80),
+        operationalStartTime: hhmmSchema,
+        operationalEndTime: hhmmSchema,
+        operationalDays: z.array(z.number().int().min(1).max(7)).min(1).max(7),
+        defaultFirstCaseTime: hhmmSchema,
+        fcotsMilestone: z.enum(["WHEELS_IN", "SCOPE_IN"]),
+        fcotsGraceMinutes: z.number().int().min(0).max(60),
+        maxTurnoverMinutes: z.number().int().min(15).max(480),
+        metricGoals: metricGoalsSchema,
+        dashboardConfig: dashboardConfigSchema.optional(),
+      })
+      .strict(),
+    rooms: z
+      .array(
+        z
+          .object({
+            name: z.string().trim().min(1).max(40),
+            isActive: z.boolean().default(true),
+            sortOrder: z.number().int().min(0).max(999).default(0),
+          })
+          .strict()
+      )
+      .min(1)
+      .max(50),
+    physicians: z
+      .array(
+        z
+          .object({
+            name: z.string().trim().min(1).max(60),
+            isActive: z.boolean().default(true),
+            sortOrder: z.number().int().min(0).max(999).default(0),
+          })
+          .strict()
+      )
+      .max(200),
+    complexityTiers: z
+      .array(
+        z
+          .object({
+            name: z.string().trim().min(1).max(40),
+            defaultBlockMinutes: z.number().int().min(5).max(360),
+            defaultAnesthesiaType: anesthesiaTypeSchema.default("MOD_SED"),
+            colorHex: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+            isActive: z.boolean().default(true),
+            sortOrder: z.number().int().min(0).max(999).default(0),
+          })
+          .strict()
+      )
+      .min(1)
+      .max(50),
+    cancellationReasons: z
+      .array(
+        z
+          .object({
+            label: z.string().trim().min(1).max(80),
+            isActive: z.boolean().default(true),
+            sortOrder: z.number().int().min(0).max(999).default(0),
+          })
+          .strict()
+      )
+      .max(100),
+    delayReasons: z
+      .array(
+        z
+          .object({
+            label: z.string().trim().min(1).max(80),
+            category: delayCategorySchema.default("BOTH"),
+            isActive: z.boolean().default(true),
+            sortOrder: z.number().int().min(0).max(999).default(0),
+          })
+          .strict()
+      )
+      .max(100),
+  })
+  .strict();

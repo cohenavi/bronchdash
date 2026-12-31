@@ -22,6 +22,7 @@ import {
   Tablet,
 } from "lucide-react";
 import { AnesthesiaType, MetricGoals, normalizeAnesthesiaType } from "@/lib/defaults";
+import { ConfigBackupCard } from "./ConfigBackupCard";
 import { DatabaseBackupCard } from "./DatabaseBackupCard";
 import { DatabaseResetCard } from "./DatabaseResetCard";
 import { PinGate } from "./PinGate";
@@ -1826,8 +1827,17 @@ export function SettingsClient() {
           </div>
         </section>
 
-        {/* 6b. One-Click SQLite Backup & Restore */}
-        <section>
+        {/* 6b. Suite Configuration Save/Load & One-Click SQLite Backup/Restore */}
+        <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <ConfigBackupCard
+            onLoaded={async (summary) => {
+              notify(
+                `Suite configuration loaded (${summary.rooms} rooms, ${summary.physicians} physicians, ${summary.complexityTiers} tiers)`
+              );
+              await loadSettings();
+            }}
+            onError={(msg) => notify(msg, "error")}
+          />
           <DatabaseBackupCard
             onRestored={async (info) => {
               notify(
