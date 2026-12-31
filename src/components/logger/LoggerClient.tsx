@@ -2144,7 +2144,7 @@ export function LoggerClient() {
                           : activeCase.turnoverMinutes !== null &&
                             activeCase.turnoverMinutes >
                               data.settings.metricGoals.turnoverMinutes.target
-                          ? `Turnover ${Math.round(activeCase.turnoverMinutes)}m (Goal ≤ ${data.settings.metricGoals.turnoverMinutes.target}m) — 1-Tap Delay Reason`
+                          ? `Turnover ${Math.round(activeCase.turnoverMinutes)}m (Goal ≤ ${data.settings.metricGoals.turnoverMinutes.target}m) — Delay Reason`
                           : "Tag Start / Turnover Delay Reason (Optional)"}
                         {fcotsDelayReasonRequired && (
                           <span className="px-2 py-0.5 rounded-md bg-rose-700 text-white text-[10px] font-extrabold uppercase tracking-wider">
@@ -2542,7 +2542,7 @@ export function LoggerClient() {
                 <div className="flex items-center gap-2.5">
                   <ShieldAlert className="w-5 h-5 text-rose-600" />
                   <h2 className="text-sm font-bold uppercase tracking-wider text-slate-700">
-                    Quick Complication Logging (1-Tap Live Save)
+                    Quick Complication Logging
                   </h2>
                 </div>
                 <span className="text-xs font-semibold text-slate-500">
