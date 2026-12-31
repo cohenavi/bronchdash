@@ -23,7 +23,7 @@ model ComplexityTier {
   id                    String              @id @default(cuid())
   name                  String
   defaultBlockMinutes   Int
-  defaultAnesthesiaType String              @default("MOD_SED") // "MOD_SED" | "GA"
+  defaultAnesthesiaType String              @default("MOD_SED") // "MOD_SED" | "GA" | "LOCAL"
   colorHex              String
   isActive              Boolean             @default(true)
   sortOrder             Int                 @default(0)
@@ -69,7 +69,7 @@ model ProcedureCase {
   // Case context pills (zero patient PHI)
   patientClass                 String         @default("OUTPATIENT") // "OUTPATIENT" | "INPATIENT"
   isAddOn                      Boolean        @default(false)
-  anesthesiaType               String         @default("MOD_SED") // "MOD_SED" | "GA"
+  anesthesiaType               String         @default("MOD_SED") // "MOD_SED" | "GA" | "LOCAL"
   // Delay reason tagging for late FCOTS or long turnovers
   delayReasonId                String?
   delayReason                  DelayReason?   @relation(fields: [delayReasonId], references: [id])

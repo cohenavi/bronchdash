@@ -1,7 +1,7 @@
 import { MetricGoals } from "@/lib/defaults";
 
 export type PatientClassValue = "OUTPATIENT" | "INPATIENT";
-export type AnesthesiaTypeValue = "MOD_SED" | "GA";
+export type AnesthesiaTypeValue = "MOD_SED" | "GA" | "LOCAL";
 
 export interface ComplexityTierDto {
   id: string;

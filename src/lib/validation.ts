@@ -10,7 +10,7 @@ export const operationalDateSchema = z
   .regex(DATE_REGEX, "Expected YYYY-MM-DD");
 
 export const patientClassSchema = z.enum(["OUTPATIENT", "INPATIENT"]);
-export const anesthesiaTypeSchema = z.enum(["MOD_SED", "GA"]);
+export const anesthesiaTypeSchema = z.enum(["MOD_SED", "GA", "LOCAL"]);
 export const delayCategorySchema = z.enum(["BOTH", "FCOTS", "TURNOVER"]);
 
 export const createCaseSchema = z

@@ -79,7 +79,22 @@ export const PATIENT_CLASS_OPTIONS = [
 export const ANESTHESIA_TYPE_OPTIONS = [
   { value: "MOD_SED", label: "Mod Sed", shortLabel: "Mod Sed" },
   { value: "GA", label: "General (GA)", shortLabel: "GA" },
+  { value: "LOCAL", label: "Local", shortLabel: "Local" },
 ] as const;
+
+export type AnesthesiaType = (typeof ANESTHESIA_TYPE_OPTIONS)[number]["value"];
+
+export function normalizeAnesthesiaType(value: string | null | undefined): AnesthesiaType {
+  if (value === "GA") return "GA";
+  if (value === "LOCAL") return "LOCAL";
+  return "MOD_SED";
+}
+
+export function formatAnesthesiaShortLabel(value: string | null | undefined): string {
+  if (value === "GA") return "GA";
+  if (value === "LOCAL") return "Local";
+  return "Mod Sed";
+}
 
 export const DEFAULT_SUITE_SETTINGS = {
   id: 1,

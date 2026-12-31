@@ -21,7 +21,7 @@ import {
   ShieldCheck,
   Tablet,
 } from "lucide-react";
-import { MetricGoals } from "@/lib/defaults";
+import { AnesthesiaType, MetricGoals, normalizeAnesthesiaType } from "@/lib/defaults";
 import { DatabaseBackupCard } from "./DatabaseBackupCard";
 import { DatabaseResetCard } from "./DatabaseResetCard";
 import { PinGate } from "./PinGate";
@@ -37,7 +37,7 @@ interface TierItem {
   id: string;
   name: string;
   defaultBlockMinutes: number;
-  defaultAnesthesiaType: "MOD_SED" | "GA";
+  defaultAnesthesiaType: AnesthesiaType;
   colorHex: string;
   isActive: boolean;
   sortOrder: number;
@@ -150,7 +150,7 @@ export function SettingsClient() {
   const [newPhysicianName, setNewPhysicianName] = useState("");
   const [newTierName, setNewTierName] = useState("");
   const [newTierMinutes, setNewTierMinutes] = useState(45);
-  const [newTierAnesthesia, setNewTierAnesthesia] = useState<"MOD_SED" | "GA">("MOD_SED");
+  const [newTierAnesthesia, setNewTierAnesthesia] = useState<AnesthesiaType>("MOD_SED");
   const [newTierColor, setNewTierColor] = useState("#059669");
   const [newReasonLabel, setNewReasonLabel] = useState("");
   const [newDelayLabel, setNewDelayLabel] = useState("");
@@ -1191,7 +1191,7 @@ export function SettingsClient() {
               Procedure Complexity Tiers
             </h2>
             <p className="text-xs text-slate-500">
-              Configure 1-tap complexity tiers, default scheduled block times, default sedation type (Mod Sed or GA), and badge colors.
+              Configure 1-tap complexity tiers, default scheduled block times, default sedation type (Mod Sed, GA, or Local), and badge colors.
             </p>
           </div>
 
@@ -1287,11 +1287,11 @@ export function SettingsClient() {
                     </label>
                     <select
                       id={`tier-anesthesia-${tier.id}`}
-                      value={tier.defaultAnesthesiaType === "GA" ? "GA" : "MOD_SED"}
+                      value={normalizeAnesthesiaType(tier.defaultAnesthesiaType)}
                       disabled={saving}
                       onChange={(e) =>
                         handleUpdateTier(tier.id, {
-                          defaultAnesthesiaType: e.target.value as "MOD_SED" | "GA",
+                          defaultAnesthesiaType: e.target.value as AnesthesiaType,
                         })
                       }
                       aria-label={`${tier.name} default sedation type`}
@@ -1299,6 +1299,7 @@ export function SettingsClient() {
                     >
                       <option value="MOD_SED">Mod Sed</option>
                       <option value="GA">GA</option>
+                      <option value="LOCAL">Local</option>
                     </select>
                   </div>
                 </div>
@@ -1349,13 +1350,14 @@ export function SettingsClient() {
               id="select-new-tier-anesthesia"
               value={newTierAnesthesia}
               onChange={(e) =>
-                setNewTierAnesthesia(e.target.value as "MOD_SED" | "GA")
+                setNewTierAnesthesia(e.target.value as AnesthesiaType)
               }
               aria-label="New tier default sedation type"
               className="h-11 rounded-xl border border-slate-300 bg-white px-3 text-sm font-bold text-slate-900"
             >
               <option value="MOD_SED">Mod Sed</option>
               <option value="GA">GA</option>
+              <option value="LOCAL">Local</option>
             </select>
             <div className="flex items-center gap-1.5">
               {TIER_COLORS.map((hex) => (

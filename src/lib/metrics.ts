@@ -105,6 +105,8 @@ export interface CaseContextSummary {
   modSedPercent: number;
   gaCount: number;
   gaPercent: number;
+  localCount: number;
+  localPercent: number;
 }
 
 export interface WindowMetrics {
@@ -682,12 +684,13 @@ export function computeWindowMetrics(
     quietestSlot,
   };
 
-  // 5b. Case Context Breakdown (Outpatient/Inpatient, Add-On, Mod Sed/GA)
+  // 5b. Case Context Breakdown (Outpatient/Inpatient, Add-On, Mod Sed/GA/Local)
   let outpatientCount = 0;
   let inpatientCount = 0;
   let addOnCount = 0;
   let modSedCount = 0;
   let gaCount = 0;
+  let localCount = 0;
 
   for (const c of completedCases) {
     const pClass = c.patientClass ?? "OUTPATIENT";
@@ -698,6 +701,7 @@ export function computeWindowMetrics(
 
     const anes = c.anesthesiaType ?? "MOD_SED";
     if (anes === "GA") gaCount++;
+    else if (anes === "LOCAL") localCount++;
     else modSedCount++;
   }
 
@@ -713,6 +717,8 @@ export function computeWindowMetrics(
     modSedPercent: pct0(modSedCount),
     gaCount,
     gaPercent: pct0(gaCount),
+    localCount,
+    localPercent: pct0(localCount),
   };
 
   // 5c. Top Delay Drivers (late FCOTS & long turnovers)

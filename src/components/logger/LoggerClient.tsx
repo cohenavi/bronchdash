@@ -29,7 +29,12 @@ import {
   WifiOff,
   X,
 } from "lucide-react";
-import { ANESTHESIA_TYPE_OPTIONS, PATIENT_CLASS_OPTIONS } from "@/lib/defaults";
+import {
+  ANESTHESIA_TYPE_OPTIONS,
+  formatAnesthesiaShortLabel,
+  normalizeAnesthesiaType,
+  PATIENT_CLASS_OPTIONS,
+} from "@/lib/defaults";
 import {
   enqueueOfflineTap,
   flushOfflineQueue,
@@ -200,7 +205,7 @@ export function LoggerClient() {
           null;
         if (!prev && nextTier) {
           setSelectedAnesthesiaType(
-            nextTier.defaultAnesthesiaType === "GA" ? "GA" : "MOD_SED"
+            normalizeAnesthesiaType(nextTier.defaultAnesthesiaType)
           );
         }
         return nextTier?.id ?? "";
@@ -313,7 +318,7 @@ export function LoggerClient() {
     const tier = data?.complexityTiers.find((t) => t.id === tierId);
     if (tier) {
       setSelectedAnesthesiaType(
-        tier.defaultAnesthesiaType === "GA" ? "GA" : "MOD_SED"
+        normalizeAnesthesiaType(tier.defaultAnesthesiaType)
       );
     }
   };
@@ -538,7 +543,7 @@ export function LoggerClient() {
       setSelectedPatientClass("OUTPATIENT");
       setSelectedIsAddOn(false);
       setSelectedAnesthesiaType(
-        selectedTier.defaultAnesthesiaType === "GA" ? "GA" : "MOD_SED"
+        normalizeAnesthesiaType(selectedTier.defaultAnesthesiaType)
       );
       showToast(
         manualIso
@@ -1615,8 +1620,9 @@ export function LoggerClient() {
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                   {data.complexityTiers.map((tier) => {
                     const isSelected = selectedTier?.id === tier.id;
-                    const defaultSedLabel =
-                      tier.defaultAnesthesiaType === "GA" ? "GA" : "Mod Sed";
+                    const defaultSedLabel = formatAnesthesiaShortLabel(
+                      tier.defaultAnesthesiaType
+                    );
                     return (
                       <button
                         key={tier.id}
@@ -1903,7 +1909,7 @@ export function LoggerClient() {
                       >
                         {activeCase.patientClass === "INPATIENT" ? "IP" : "OP"}
                         {activeCase.isAddOn ? " · Add-On" : ""} ·{" "}
-                        {activeCase.anesthesiaType === "GA" ? "GA" : "Mod Sed"}
+                        {formatAnesthesiaShortLabel(activeCase.anesthesiaType)}
                       </button>
                       <button
                         id="btn-active-delay-toggle"

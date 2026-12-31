@@ -51,6 +51,9 @@ describe("Zero-PHI strict Zod validation", () => {
     };
     expect(updateCaseSchema.safeParse(base).success).toBe(true);
     expect(
+      updateCaseSchema.safeParse({ ...base, anesthesiaType: "LOCAL" }).success
+    ).toBe(true);
+    expect(
       updateCaseSchema.safeParse({ ...base, patientClass: "ICU" }).success
     ).toBe(false);
     expect(

@@ -12,7 +12,11 @@ import {
   PhysicianDto,
   ProcedureCaseDto,
 } from "@/components/logger/types";
-import { ANESTHESIA_TYPE_OPTIONS, PATIENT_CLASS_OPTIONS } from "@/lib/defaults";
+import {
+  ANESTHESIA_TYPE_OPTIONS,
+  normalizeAnesthesiaType,
+  PATIENT_CLASS_OPTIONS,
+} from "@/lib/defaults";
 
 interface RoomOption {
   id: string;
@@ -79,7 +83,7 @@ export function CaseEditorModal({
   const [isAddOn, setIsAddOn] = useState<boolean>(initialCase?.isAddOn ?? false);
   const [anesthesiaType, setAnesthesiaType] = useState<AnesthesiaTypeValue>(
     initialCase?.anesthesiaType ??
-      (defaultTier?.defaultAnesthesiaType === "GA" ? "GA" : "MOD_SED")
+      normalizeAnesthesiaType(defaultTier?.defaultAnesthesiaType)
   );
   const [delayReasonId, setDelayReasonId] = useState<string>(
     initialCase?.delayReasonId ?? ""
@@ -131,9 +135,7 @@ export function CaseEditorModal({
       const found = tiers.find((t) => t.id === nextTierId);
       if (found) {
         setScheduledBlockMinutes(found.defaultBlockMinutes);
-        setAnesthesiaType(
-          found.defaultAnesthesiaType === "GA" ? "GA" : "MOD_SED"
-        );
+        setAnesthesiaType(normalizeAnesthesiaType(found.defaultAnesthesiaType));
       }
     }
   };

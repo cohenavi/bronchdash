@@ -590,7 +590,11 @@ export function LiveBoardClient({
                           isDark ? "bg-slate-800 text-slate-300" : "bg-slate-100 text-slate-600"
                         }`}
                       >
-                        {active.anesthesiaType === "GA" ? "GA" : "Mod Sed"}
+                        {active.anesthesiaType === "GA"
+                          ? "GA"
+                          : active.anesthesiaType === "LOCAL"
+                          ? "Local"
+                          : "Mod Sed"}
                       </span>
                     </div>
 

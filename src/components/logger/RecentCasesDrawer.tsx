@@ -156,7 +156,11 @@ export function RecentCasesDrawer({
                             )}
                             {c.anesthesiaType && (
                               <span className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-slate-100 text-slate-600">
-                                {c.anesthesiaType === "GA" ? "GA" : "Mod Sed"}
+                                {c.anesthesiaType === "GA"
+                                  ? "GA"
+                                  : c.anesthesiaType === "LOCAL"
+                                  ? "Local"
+                                  : "Mod Sed"}
                               </span>
                             )}
                             {c.delayReason && (

@@ -807,6 +807,13 @@ export function ExecutiveReportClient() {
                       {data.metrics.caseContext.gaPercent}%)
                     </span>
                   </div>
+                  <div className="flex justify-between">
+                    <span className="font-semibold text-slate-600">Local</span>
+                    <span className="font-bold">
+                      {data.metrics.caseContext.localCount} (
+                      {data.metrics.caseContext.localPercent}%)
+                    </span>
+                  </div>
                 </div>
               </div>
             </section>
